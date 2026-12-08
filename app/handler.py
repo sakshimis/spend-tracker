@@ -5,6 +5,7 @@ Routes                                   Roles
   POST /transactions                     customer, admin
   POST /transactions/{id}/note           customer, admin
   GET  /me/dashboard?month=2026-11       customer, admin
+  GET  /me/transactions?month=2026-11    customer, admin
   GET  /trends/spend?week=2026-W48       analyst, admin
   GET  /trends/sentiment?week=2026-W48   analyst, admin
   POST /insights/weekly {"week": ...}    analyst, admin
@@ -179,6 +180,13 @@ def lambda_handler(event, context):
             if not month:
                 raise HttpError(400, "month is required, e.g. 2026-11")
             return _reply(200, tools.customer_dashboard(db, user["id"], month))
+
+        if method == "GET" and path == "/me/transactions":
+            _require(user, "customer", "admin")
+            month = query.get("month")
+            if not month:
+                raise HttpError(400, "month is required, e.g. 2026-11")
+            return _reply(200, tools.customer_transactions(db, user["id"], month))
 
         if method == "GET" and path == "/trends/spend":
             _require(user, "analyst", "admin")

@@ -225,6 +225,28 @@ def customer_dashboard(db, user_id, month):
             "categories": categories}
 
 
+def customer_transactions(db, user_id, month):
+    """The customer's own transactions for a month, newest first, with their latest note."""
+    start, end = month_bounds(month)
+    rows = db.all(
+        """
+        SELECT t.id, t.txn_date, t.amount, t.txn_type, t.status, coalesce(m.name, 'Unknown') AS merchant,
+               coalesce(c.name, 'Other') AS category, n.text AS note, n.sentiment, n.impulse_or_regret
+        FROM transactions t
+        LEFT JOIN merchants m ON m.id = t.merchant_id
+        LEFT JOIN categories c ON c.id = m.category_id
+        LEFT JOIN LATERAL (SELECT text, sentiment, impulse_or_regret FROM notes
+                           WHERE transaction_id = t.id ORDER BY id DESC LIMIT 1) n ON true
+        WHERE t.user_id = :u AND t.txn_date >= :s AND t.txn_date < :e
+        ORDER BY t.txn_date DESC, t.id DESC
+        """,
+        u=user_id, s=start, e=end,
+    )
+    for r in rows:
+        r["date"] = r.pop("txn_date").isoformat()
+    return {"month": month, "transactions": rows}
+
+
 # ---------------------------------------------------------------- analyst tools (anonymised)
 
 _WEEK_SPEND_SQL = """
