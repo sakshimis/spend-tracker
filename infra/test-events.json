@@ -1,0 +1,6 @@
+{
+  "1_setup":   {"admin_task": "setup"},
+  "2_seed":    {"admin_task": "seed", "customers": 60, "weeks": 12},
+  "3_summary": {"admin_task": "summary"},
+  "4_attach":  {"admin_task": "attach", "cognito_sub": "PASTE-THE-DEMO-CUSTOMER-SUB-HERE"}
+}
