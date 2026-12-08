@@ -171,3 +171,16 @@ def test_customer_transactions_for_a_month(db):
     swiggy = out["transactions"][1]
     assert swiggy["id"] == t1 and swiggy["note"] == "didn't need this" and swiggy["sentiment"] == "negative"
     assert swiggy["date"] == "2026-11-05"
+
+
+def test_same_sms_saved_twice_is_rejected_as_duplicate(db):
+    uid = make_user(db, "c1")
+    fields = {"amount": 450.0, "merchant": "swiggy@ybl", "date": "24-Nov-26",
+              "account_last4": "1234", "txn_type": "debit"}
+    tools.save_transaction(db, uid, fields, confidence=0.95)
+    with pytest.raises(tools.DuplicateTransaction):
+        tools.save_transaction(db, uid, fields, confidence=0.95)
+    assert db.one("SELECT count(*) AS n FROM transactions")["n"] == 1
+    # a genuinely repeated purchase can still be saved on purpose
+    tools.save_transaction(db, uid, {**fields, "allow_duplicate": True}, confidence=0.95)
+    assert db.one("SELECT count(*) AS n FROM transactions")["n"] == 2

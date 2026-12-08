@@ -130,3 +130,11 @@ def test_ask_needs_a_question(app):
 def test_customer_transactions_route(app):
     code, body = call(app, event("GET", "/me/transactions", sub="crowd-1", query={"month": "2026-11"}))
     assert code == 200 and len(body["transactions"]) == 3   # W47 and W48 both fall in November
+
+
+def test_duplicate_save_returns_409(app):
+    body = {"amount": 120, "merchant": "Uber", "date": "01-12-26", "account_last4": "1111",
+            "txn_type": "debit", "confidence": 0.9}
+    assert call(app, event("POST", "/transactions", sub="dup", body=body))[0] == 201
+    code, res = call(app, event("POST", "/transactions", sub="dup", body=body))
+    assert code == 409 and "already" in res["error"]
