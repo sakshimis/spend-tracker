@@ -23,9 +23,12 @@ export default function AddSms({ user }) {
     setFields(await api(user, "POST", "/sms/parse", { body: { sms } }));
   });
 
-  const save = () => run(async () => {
-    setSaved(await api(user, "POST", "/transactions", { body: { ...fields, amount: Number(fields.amount) } }));
+  const save = (allowDuplicate = false) => run(async () => {
+    setSaved(await api(user, "POST", "/transactions", {
+      body: { ...fields, amount: Number(fields.amount), allow_duplicate: allowDuplicate },
+    }));
   });
+  const isDuplicate = error.includes("already saved");
 
   const saveNote = () => run(async () => {
     setNoteResult(await api(user, "POST", `/transactions/${saved.id}/note`, { body: { text: note } }));
@@ -64,7 +67,10 @@ export default function AddSms({ user }) {
             </label>
             <label>Category<input value={fields.category ?? "Worked out when saved"} disabled /></label>
           </div>
-          <button className="primary" onClick={save} disabled={busy}>Save</button>
+          <div className="row">
+            <button className="primary" onClick={() => save(false)} disabled={busy}>Save</button>
+            {isDuplicate && <button className="link" onClick={() => save(true)}>It's a new purchase, save anyway</button>}
+          </div>
         </div>
       )}
 
