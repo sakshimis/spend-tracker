@@ -81,7 +81,7 @@ def test_save_transaction_sends_low_confidence_to_review(db):
     fields = {"amount": 450.0, "merchant": "swiggy@ybl", "date": "24-Nov-26",
               "account_last4": "1234", "txn_type": "debit"}
     ok = tools.save_transaction(db, uid, fields, confidence=0.95)
-    review = tools.save_transaction(db, uid, fields, confidence=0.40)
+    review = tools.save_transaction(db, uid, {**fields, "amount": 99.0}, confidence=0.40)
     assert ok["status"] == "confirmed"
     assert review["status"] == "needs_review"
     row = db.one("SELECT amount, txn_date FROM transactions WHERE id = :i", i=ok["id"])

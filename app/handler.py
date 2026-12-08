@@ -209,6 +209,8 @@ def lambda_handler(event, context):
 
     except HttpError as exc:
         return _reply(exc.status, {"error": str(exc)})
+    except tools.DuplicateTransaction as exc:
+        return _reply(409, {"error": str(exc)})
     except PermissionError as exc:
         return _reply(403, {"error": str(exc)})
     except LookupError as exc:

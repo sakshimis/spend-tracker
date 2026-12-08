@@ -150,6 +150,9 @@ def categorize_merchant(db, merchant):
 
 # ---------------------------------------------------------------- customer actions
 
+class DuplicateTransaction(Exception):
+    """The same transaction (amount, date, merchant, account, type) is already saved for this user."""
+
 def save_transaction(db, user_id, fields, confidence):
     amount = fields.get("amount")
     if amount is None or float(amount) <= 0:
@@ -162,12 +165,21 @@ def save_transaction(db, user_id, fields, confidence):
     if last4 is not None and not re.fullmatch(r"\d{4}", str(last4)):
         raise ValueError("account_last4 must be 4 digits")
     merchant = categorize_merchant(db, fields["merchant"]) if fields.get("merchant") else None
+    merchant_id = merchant["merchant_id"] if merchant else None
+    if not fields.get("allow_duplicate"):
+        dup = db.one(
+            "SELECT id FROM transactions WHERE user_id = :u AND amount = :a AND txn_date = :d AND txn_type = :t "
+            "AND merchant_id IS NOT DISTINCT FROM :m AND account_last4 IS NOT DISTINCT FROM :l LIMIT 1",
+            u=user_id, a=float(amount), d=txn_date, t=txn_type, m=merchant_id, l=last4,
+        )
+        if dup:
+            raise DuplicateTransaction("This looks like a transaction you already saved.")
     conf = float(confidence if confidence is not None else 0)
     status = "confirmed" if conf >= REVIEW_THRESHOLD else "needs_review"
     row = db.one(
         "INSERT INTO transactions (user_id, amount, txn_type, merchant_id, txn_date, account_last4, "
         "ner_confidence, status) VALUES (:u, :a, :t, :m, :d, :l, :c, :s) RETURNING id",
-        u=user_id, a=float(amount), t=txn_type, m=merchant["merchant_id"] if merchant else None,
+        u=user_id, a=float(amount), t=txn_type, m=merchant_id,
         d=txn_date, l=last4, c=conf, s=status,
     )
     return {"id": row["id"], "status": status, "category": merchant["category"] if merchant else None}
