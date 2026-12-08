@@ -9,13 +9,16 @@ Routes                                   Roles
   GET  /trends/sentiment?week=2026-W48   analyst, admin
   POST /insights/weekly {"week": ...}    analyst, admin
   GET  /admin/review-queue               admin
+  POST /ask {"question": "..."}          everyone: customers about their own data, analysts/admins anonymised
 """
 import json
 import logging
 import os
 import re
 
-from app import agent, tools
+import time
+
+from app import agent, qa, tools
 from app import db as dbmod
 from app.weeks import last_completed_week
 
@@ -137,6 +140,16 @@ def lambda_handler(event, context):
             raise HttpError(401, "Not signed in")
         db = get_db()
         user = _current_user(db, claims)
+
+        if method == "POST" and path == "/ask":
+            question = _body(event).get("question")
+            if not question:
+                raise HttpError(400, "question is required")
+            started = time.monotonic()
+            role = "customer" if user["role"] == "customer" else "analyst"
+            result = qa.ask(db, user["id"], role, question, bedrock=get_bedrock())
+            result["elapsed_ms"] = int((time.monotonic() - started) * 1000)
+            return _reply(200, result)
 
         if method == "POST" and path == "/sms/parse":
             _require(user, "customer", "admin")

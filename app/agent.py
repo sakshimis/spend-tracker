@@ -64,32 +64,27 @@ def _run_tool(db, name, tool_input):
     return func(db, week=str(tool_input.get("week", "")))
 
 
-def weekly_summary(db, week, bedrock, max_turns=6):
-    """Return {"week", "summary", "tool_calls", "cached"} for one ISO week."""
-    week_bounds(week)  # raises ValueError for a bad week before any cost is incurred
-    key = _cache_key(week)
-    hit = db.get_cache(key)
-    if hit:
-        return {**json.loads(hit), "cached": True}
+def run_agent(bedrock, system_text, tool_specs, call_tool, user_text, max_turns=6, max_tokens=600):
+    """Generic Bedrock Converse tool-calling loop. Returns (answer_text, tool_calls).
 
-    messages = [{"role": "user", "content": [{"text": f"Write the summary for ISO week {week}."}]}]
+    call_tool(name, input) runs one tool and returns a JSON-able dict; KeyError, ValueError
+    or TypeError from it are sent back to the model as a tool error so it can correct itself.
+    """
+    messages = [{"role": "user", "content": [{"text": user_text}]}]
     tool_calls = []
     for _ in range(max_turns):
         response = bedrock.converse(
             modelId=MODEL_ID,
-            system=[{"text": SYSTEM_PROMPT}],
+            system=[{"text": system_text}],
             messages=messages,
-            toolConfig={"tools": TOOL_SPECS},
-            inferenceConfig={"maxTokens": 600, "temperature": 0.2},
+            toolConfig={"tools": tool_specs},
+            inferenceConfig={"maxTokens": max_tokens, "temperature": 0.2},
         )
         message = response["output"]["message"]
         messages.append(message)
-
         if response.get("stopReason") != "tool_use":
             text = "\n".join(b["text"] for b in message["content"] if "text" in b).strip()
-            result = {"week": week, "summary": text, "tool_calls": tool_calls}
-            db.set_cache(key, json.dumps(result, default=json_default))
-            return {**result, "cached": False}
+            return text, tool_calls
 
         results = []
         for block in message["content"]:
@@ -98,19 +93,36 @@ def weekly_summary(db, week, bedrock, max_turns=6):
             use = block["toolUse"]
             call = {"name": use["name"], "input": use.get("input", {})}
             try:
-                output = _run_tool(db, use["name"], use.get("input", {}))
+                output = call_tool(use["name"], use.get("input", {}) or {})
                 call["output"] = output
                 results.append({"toolResult": {
                     "toolUseId": use["toolUseId"],
                     "content": [{"json": json.loads(json.dumps(output, default=json_default))}],
                 }})
-            except (KeyError, ValueError) as exc:
-                call["error"] = str(exc)
+            except (KeyError, ValueError, TypeError) as exc:
+                message_text = exc.args[0] if exc.args else str(exc)
+                call["error"] = str(message_text)
                 results.append({"toolResult": {
                     "toolUseId": use["toolUseId"], "status": "error",
-                    "content": [{"text": f"Error: {exc}"}],
+                    "content": [{"text": f"Error: {message_text}"}],
                 }})
             tool_calls.append(call)
         messages.append({"role": "user", "content": results})
 
     raise RuntimeError("The agent did not finish within the turn limit")
+
+
+def weekly_summary(db, week, bedrock, max_turns=6):
+    """Return {"week", "summary", "tool_calls", "cached"} for one ISO week."""
+    week_bounds(week)  # raises ValueError for a bad week before any cost is incurred
+    key = _cache_key(week)
+    hit = db.get_cache(key)
+    if hit:
+        return {**json.loads(hit), "cached": True}
+    text, tool_calls = run_agent(
+        bedrock, SYSTEM_PROMPT, TOOL_SPECS, lambda name, inp: _run_tool(db, name, inp),
+        f"Write the summary for ISO week {week}.", max_turns=max_turns,
+    )
+    result = {"week": week, "summary": text, "tool_calls": tool_calls}
+    db.set_cache(key, json.dumps(result, default=json_default))
+    return {**result, "cached": False}
