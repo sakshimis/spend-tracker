@@ -113,3 +113,15 @@ def test_missing_identity_is_401(app):
 def test_unknown_route_is_404(app):
     code, _ = call(app, event("GET", "/nope"))
     assert code == 404
+
+
+def test_customer_can_ask_a_question(app):
+    code, body = call(app, event("POST", "/ask", sub="crowd-1", body={"question": "What did I spend last week?"}))
+    assert code == 200
+    assert body["answer"] == "Summary text."
+    assert "elapsed_ms" in body
+
+
+def test_ask_needs_a_question(app):
+    code, body = call(app, event("POST", "/ask", body={}))
+    assert code == 400
