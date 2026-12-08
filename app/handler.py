@@ -101,7 +101,33 @@ def _body(event):
         raise HttpError(400, "Body must be JSON") from None
 
 
+def _admin_task(event):
+    """Setup tasks for the Lambda console 'Test' tab. Not reachable through API Gateway."""
+    from scripts import seed_demo
+    task = event.get("admin_task")
+    try:
+        db = get_db()
+        if task == "setup":
+            seed_demo.setup(db.conn)
+            return {"ok": True, "result": "tables and reference data ready"}
+        if task == "seed":
+            result = seed_demo.seed(db, customers=int(event.get("customers", 60)),
+                                    weeks=int(event.get("weeks", 12)), end_week=event.get("end_week"))
+            return {"ok": True, "result": result}
+        if task == "attach":
+            return {"ok": True, "result": {"user_id": seed_demo.attach_history(db, event["cognito_sub"])}}
+        if task == "summary":
+            week = event.get("week") or last_completed_week()
+            return {"ok": True, "result": agent.weekly_summary(db, week, bedrock=get_bedrock())}
+        return {"ok": False, "error": f"unknown admin_task {task!r}; use setup, seed, attach or summary"}
+    except Exception as exc:  # noqa: BLE001 - console output for the person running the task
+        log.exception("admin task %s failed", task)
+        return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+
+
 def lambda_handler(event, context):
+    if "admin_task" in event and "requestContext" not in event:
+        return _admin_task(event)
     method = event.get("requestContext", {}).get("http", {}).get("method", "")
     path = event.get("rawPath", "")
     query = event.get("queryStringParameters") or {}
