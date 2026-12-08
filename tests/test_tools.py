@@ -157,3 +157,17 @@ def test_analyst_tools_never_return_individual_rows(crowd):
     for fn in (tools.spend_summary, tools.sentiment_trends, tools.spend_change):
         text = str(fn(crowd, W48))
         assert "crowd-" not in text and "user_id" not in text
+
+
+def test_customer_transactions_for_a_month(db):
+    me = make_user(db, "me")
+    other = make_user(db, "other")
+    t1 = add_txn(db, me, "Swiggy", 300, dt.date(2026, 11, 5), note="didn't need this", sentiment="negative", regret=True)
+    add_txn(db, me, "Uber", 250, dt.date(2026, 11, 7))
+    add_txn(db, me, "Uber", 99, dt.date(2026, 10, 7))
+    add_txn(db, other, "Swiggy", 9999, dt.date(2026, 11, 5))
+    out = tools.customer_transactions(db, me, "2026-11")
+    assert [t["merchant"] for t in out["transactions"]] == ["Uber", "Swiggy"]
+    swiggy = out["transactions"][1]
+    assert swiggy["id"] == t1 and swiggy["note"] == "didn't need this" and swiggy["sentiment"] == "negative"
+    assert swiggy["date"] == "2026-11-05"
