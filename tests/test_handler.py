@@ -129,4 +129,4 @@ def test_ask_needs_a_question(app):
 
 def test_customer_transactions_route(app):
     code, body = call(app, event("GET", "/me/transactions", sub="crowd-1", query={"month": "2026-11"}))
-    assert code == 200 and len(body["transactions"]) == 2
+    assert code == 200 and len(body["transactions"]) == 3   # W47 and W48 both fall in November
