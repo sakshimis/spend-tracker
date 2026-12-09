@@ -105,6 +105,39 @@ def test_mood_summary(db, me):
     assert "didn't need" not in json.dumps(out)       # note text is never sent to the LLM
 
 
+def test_mood_summary_lists_the_regret_purchases_newest_first(db, me):
+    out = tools_for(db, me).mood_summary(start_date="2026-10-01", end_date="2026-11-30")
+    assert out["regret_purchases"] == [
+        {"date": "2026-11-15", "merchant": "Amazon", "category": "Shopping",
+         "amount": 2500.0, "amount_display": "₹2,500.00"},
+        {"date": "2026-10-03", "merchant": "Swiggy", "category": "Food Delivery",
+         "amount": 450.0, "amount_display": "₹450.00"},
+    ]
+    assert "impulse buy" not in json.dumps(out)       # still no note text
+
+
+def test_compare_periods_flags_periods_of_different_length(db, me):
+    out = tools_for(db, me).compare_periods(
+        first_start="2026-10-01", first_end="2026-10-31",
+        second_start="2026-11-01", second_end="2026-11-09")
+    assert out["first_days"] == 31 and out["second_days"] == 9
+    assert out["like_for_like"] is False
+    assert "same number of days" in out["note"]
+
+
+def test_compare_periods_of_similar_length_is_like_for_like(db, me):
+    out = tools_for(db, me).compare_periods(
+        first_start="2026-10-01", first_end="2026-10-31",
+        second_start="2026-11-01", second_end="2026-11-30")
+    assert out["like_for_like"] is True
+    assert "note" not in out
+
+
+def test_prompts_fix_the_currency_and_fair_comparisons():
+    assert "₹" in qa._CUSTOMER_PROMPT and "₹" in qa._ANALYST_PROMPT
+    assert "same number of days" in qa._CUSTOMER_PROMPT
+
+
 def test_budget_status(db, me):
     cat = db.one("SELECT id FROM categories WHERE name = 'Food Delivery'")["id"]
     db.run("INSERT INTO budgets (user_id, category_id, monthly_limit) VALUES (:u, :c, 1500)", u=me, c=cat)

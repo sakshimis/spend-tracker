@@ -135,6 +135,8 @@ def test_spend_summary_hides_small_groups(crowd):
     assert cats["Food Delivery"]["users"] == 25
     assert cats["Travel"]["total_spend"] == 5000.0
     assert out["hidden_small_groups"] == 1
+    assert cats["Food Delivery"]["total_spend_display"] == "₹10,000.00"
+    assert cats["Food Delivery"]["avg_spend_per_user_display"] == "₹400.00"
 
 
 def test_sentiment_trends(crowd):
@@ -151,6 +153,8 @@ def test_spend_change_vs_previous_week(crowd):
     assert food["previous_week_spend"] == 5000.0
     assert food["this_week_spend"] == 10000.0
     assert food["change_pct"] == 100.0
+    assert food["this_week_spend_display"] == "₹10,000.00"
+    assert food["previous_week_spend_display"] == "₹5,000.00"
 
 
 def test_analyst_tools_never_return_individual_rows(crowd):
