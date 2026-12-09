@@ -13,14 +13,14 @@ from app.db import json_default
 from app.weeks import week_bounds
 
 MODEL_ID = os.environ.get("BEDROCK_MODEL_ID", "in.anthropic.claude-haiku-4-5-20251001-v1:0")
-PROMPT_VERSION = "v1"   # change this when the prompt changes, so old cached answers are not reused
+PROMPT_VERSION = "v2"   # change this when the prompt changes, so old cached answers are not reused
 
 SYSTEM_PROMPT = (
     "You are an analyst assistant at an Indian bank. Write a weekly spending-trend summary for "
     "bank analysts in about 120 words: 3 to 5 short bullet points, then one line on what to watch next week. "
-    "Use the tools for every number and quote figures exactly as the tools return them, in rupees. "
+    "Use the tools for every number and quote amounts exactly as the *_display values show them (Indian rupees, ₹). "
     "Never invent or estimate figures, and never calculate percentages yourself; spend_change gives the changes. "
-    "Data is anonymised and grouped; do not speculate about individuals. "
+    "Data is anonymised and grouped; do not speculate about individuals, and do not invent reasons for trends. "
     "If a tool returns no categories, say there was not enough data."
 )
 

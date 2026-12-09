@@ -8,6 +8,7 @@ import datetime as dt
 import os
 import re
 
+from app.money import inr
 from app.weeks import month_bounds, previous_week, week_bounds
 
 MIN_GROUP = int(os.environ.get("MIN_GROUP", "20"))      # anonymity: smallest group an analyst may see
@@ -285,7 +286,9 @@ def spend_summary(db, week, min_group=MIN_GROUP):
     categories = sorted(
         ({"category": r["category"], "total_spend": round(r["total_spend"], 2),
           "transactions": r["transactions"], "users": r["users"],
-          "avg_spend_per_user": round(r["total_spend"] / r["users"], 2)} for r in shown),
+          "avg_spend_per_user": round(r["total_spend"] / r["users"], 2),
+          "total_spend_display": inr(r["total_spend"]),
+          "avg_spend_per_user_display": inr(r["total_spend"] / r["users"])} for r in shown),
         key=lambda c: -c["total_spend"],
     )
     return {"week": week, "from": start.isoformat(), "to": (end - dt.timedelta(days=1)).isoformat(),
@@ -340,6 +343,8 @@ def spend_change(db, week, min_group=MIN_GROUP):
             "this_week_spend": round(r["total_spend"], 2),
             "previous_week_spend": before,
             "change_pct": round(100 * (r["total_spend"] - before) / before, 1) if before else None,
+            "this_week_spend_display": inr(r["total_spend"]),
+            "previous_week_spend_display": inr(before) if before is not None else None,
         })
     categories.sort(key=lambda c: -(c["change_pct"] if c["change_pct"] is not None else float("-inf")))
     return {"week": week, "previous_week": prev, "min_group": min_group, "categories": categories}
