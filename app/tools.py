@@ -5,11 +5,15 @@ and screens work end to end now. In the NLP phase they are replaced by the
 fine-tuned DistilBERT ONNX models, keeping the same inputs and outputs.
 """
 import datetime as dt
+import logging
 import os
 import re
 
+from app import nlp
 from app.money import inr
 from app.weeks import month_bounds, previous_week, week_bounds
+
+log = logging.getLogger(__name__)
 
 MIN_GROUP = int(os.environ.get("MIN_GROUP", "20"))      # anonymity: smallest group an analyst may see
 REVIEW_THRESHOLD = 0.7                                   # below this, a transaction goes to the admin queue
@@ -33,7 +37,34 @@ _DATE_FORMATS = ("%d-%b-%y", "%d-%b-%Y", "%d/%b/%y", "%d/%b/%Y", "%Y-%m-%d", "%d
 
 
 def extract_entities(sms):
-    """Pull amount, merchant, date and account from a bank/UPI SMS (rule-based placeholder)."""
+    """Pull amount, merchant, date and account from a bank/UPI SMS.
+
+    Uses the fine-tuned DistilBERT NER model when it is available (see app/nlp.py). Any field the model
+    misses is filled in by the rules, and the result says which was used. Without a model: rules only."""
+    rules = _rules_extract(sms)
+    if not nlp.available("ner"):
+        return rules
+    try:
+        bert = nlp.read_sms(sms or "")
+    except Exception:  # noqa: BLE001 - never fail the request because of the model
+        log.exception("NER model failed; using rules")
+        return rules
+    out = dict(rules)
+    filled = False
+    for key in ("amount", "merchant", "date", "account_last4"):
+        if bert[key] is not None:
+            out[key] = bert[key]
+        elif rules[key] is not None:
+            filled = True
+    scores = [bert["scores"][k] for k in bert["scores"]]
+    found = sum(1 for k in ("amount", "merchant", "date", "account_last4") if out[k] is not None)
+    out["confidence"] = round((sum(scores) / len(scores) if scores else 0.0) * found / 4, 2)
+    out["method"] = "bert+rules" if filled else "bert"
+    return out
+
+
+def _rules_extract(sms):
+    """Rule-based version: regular expressions for amount, account, date and payee."""
     sms = sms or ""
     amount = _AMOUNT.search(sms)
     account = _ACCOUNT.search(sms)
@@ -89,7 +120,22 @@ _POSITIVE = ("great", "worth it", "love", "happy", "good", "awesome", "amazing",
 
 
 def classify_sentiment(text):
-    """Label a note positive/neutral/negative and flag impulse or regret (keyword placeholder)."""
+    """Label a note positive/neutral/negative and flag impulse or regret.
+
+    Uses the fine-tuned DistilBERT mood model (positive / neutral / negative / regret) when available;
+    "regret" means negative and impulse_or_regret=True. Without a model: keyword rules."""
+    if nlp.available("mood"):
+        try:
+            m = nlp.read_mood(text or "")
+            return {"sentiment": "negative" if m["label"] == "regret" else m["label"],
+                    "impulse_or_regret": m["label"] == "regret", "confidence": m["confidence"], "method": "bert"}
+        except Exception:  # noqa: BLE001
+            log.exception("mood model failed; using rules")
+    return _rules_sentiment(text)
+
+
+def _rules_sentiment(text):
+    """Keyword version of classify_sentiment."""
     t = (text or "").lower()
     if any(k in t for k in _REGRET):
         return {"sentiment": "negative", "impulse_or_regret": True, "confidence": 0.6, "method": "rules"}
