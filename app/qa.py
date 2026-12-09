@@ -17,7 +17,7 @@ from app.db import json_default
 from app.money import inr  # noqa: F401  (re-exported for callers)
 from app.weeks import month_bounds
 
-PROMPT_VERSION = "ask-v2"
+PROMPT_VERSION = "ask-v3"
 IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
 MAX_SPAN_DAYS = 731
 MAX_QUESTION_CHARS = 500
@@ -152,7 +152,18 @@ class CustomerTools:
         extra = {} if like_for_like else {"note": (
             f"The periods have different lengths ({first_days} vs {second_days} days), so totals are not comparable. "
             "Compare the same number of days instead, e.g. this month so far vs the same dates last month.")}
+        by_category = []
+        if not category:
+            before = {c["category"]: c["total"] for c in self.spend_by_category(first_start, first_end)["categories"]}
+            after = {c["category"]: c["total"] for c in self.spend_by_category(second_start, second_end)["categories"]}
+            for name in set(before) | set(after):
+                x, y = before.get(name, 0.0), after.get(name, 0.0)
+                by_category.append({"category": name, "first_total": round(x, 2), "first_display": inr(x),
+                                    "second_total": round(y, 2), "second_display": inr(y),
+                                    "change": round(y - x, 2), "change_display": inr(y - x)})
+            by_category.sort(key=lambda c: -abs(c["change"]))
         return {"category": a["category"], "first_days": first_days, "second_days": second_days,
+                "by_category": by_category[:6],
                 "like_for_like": like_for_like, **extra,
                 "first_period": f"{first_start} to {first_end}", "first_total": a["total"],
                 "first_total_display": a["total_display"],
@@ -228,7 +239,8 @@ CUSTOMER_TOOL_SPECS = [
     _spec("list_transactions", "The user's individual transactions between two dates, newest first.",
           {"start_date": _D, "end_date": _D, "category": _CAT, "merchant": _MERCH,
            "limit": {"type": "integer", "description": "1 to 25, default 10"}}, ["start_date", "end_date"]),
-    _spec("compare_periods", "Compare the user's spending in two periods; the change and % change are calculated for you.",
+    _spec("compare_periods", "Compare the user's spending in two periods; the change, % change and (without a category) the "
+          "change per category, biggest first, are calculated for you on the same dates.",
           {"first_start": _D, "first_end": _D, "second_start": _D, "second_end": _D, "category": _CAT},
           ["first_start", "first_end", "second_start", "second_end"]),
     _spec("mood_summary", "How the user felt about their spending from their notes: counts of positive, neutral "
@@ -291,9 +303,10 @@ Rules:
 - All money is Indian rupees (₹). Never use any other currency symbol.
 - While this month (or week) is still running, compare it with the same number of days of the last one
   (e.g. Dec 1-9 vs Nov 1-9) and say so. If compare_periods returns a note, follow it.
+- For "where did it change", use compare_periods' by_category, never totals from periods of different lengths.
 - "What did I regret" questions: name the purchases from mood_summary's regret_purchases.
 - "Food" means Food Delivery unless they clearly mean groceries.
-- Answer in 1 to 3 short, friendly sentences and say which dates you used. If there was no spending, say so.
+- Answer in 1 to 3 short, friendly sentences (no emojis) and say which dates you used. If there was no spending, say so.
 - You only ever see this user's own data. If they ask about someone else, say you can't show other people's
   data, without offering to look it up.
 - If the question is not about their money in this app, say briefly what you can help with instead.
