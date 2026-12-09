@@ -89,7 +89,7 @@ def test_mood_scores():
 
 def test_results_table():
     md = evaluate.table({"Rules": {"accuracy": 0.5, "ms_per_item": 0.1}, "BERT": {"accuracy": 0.9, "ms_per_item": 4.2}})
-    assert "| BERT | 90.0% |" in md
+    assert "| BERT | 90.0% | 4.20 |" in md and "| Rules | 50.0% | 0.10 |" in md
 
 
 # ---------------- Groq client ----------------

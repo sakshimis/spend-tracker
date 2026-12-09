@@ -109,6 +109,6 @@ def table(rows):
         cells = []
         for k in keys:
             v = rows[s][k]
-            cells.append(f"{v:.1f}" if k.endswith("_ms") else f"{v * 100:.1f}%" if v <= 1 else f"{v:.2f}")
+            cells.append(f"{v:.2f}" if "ms" in k.split("_") else f"{v * 100:.1f}%" if v <= 1 else f"{v:.2f}")
         lines.append(f"| {s} | " + " | ".join(cells) + " |")
     return "\n".join(lines)
