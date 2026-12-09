@@ -1,11 +1,11 @@
 import { useState } from "react";
-import { DEV_AUTH, devSignIn, signIn } from "../auth";
+import { DEV_AUTH, devSignIn, signIn, signUp } from "../auth";
 
 export default function Login({ onSignedIn }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [newPassword, setNewPassword] = useState("");
-  const [challenge, setChallenge] = useState(null);
+  const [confirm, setConfirm] = useState("");
+  const [mode, setMode] = useState("signin");   // "signin" or "signup"
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [devRole, setDevRole] = useState("customer");
@@ -15,10 +15,13 @@ export default function Login({ onSignedIn }) {
     e.preventDefault();
     setError("");
     setBusy(true);
+    if (mode === "signup" && password !== confirm) {
+      setError("The two passwords don't match.");
+      setBusy(false);
+      return;
+    }
     try {
-      const res = challenge ? await challenge.complete(newPassword) : await signIn(email.trim(), password);
-      if (res.needsNewPassword) setChallenge(res);
-      else onSignedIn(res.user);
+      onSignedIn(mode === "signup" ? await signUp(email, password) : await signIn(email, password));
     } catch (err) {
       setError(err.message);
     } finally {
@@ -49,23 +52,26 @@ export default function Login({ onSignedIn }) {
     );
   }
 
+  const signingUp = mode === "signup";
   return (
     <div className="center">
       <form className="card login" onSubmit={submit}>
         <h1>Spend Tracker</h1>
-        {!challenge ? (
-          <>
-            <label>Email<input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="username" /></label>
-            <label>Password<input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete="current-password" /></label>
-          </>
-        ) : (
-          <>
-            <p>First sign-in: choose a new password.</p>
-            <label>New password<input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required autoComplete="new-password" /></label>
-          </>
+        <p className="muted">{signingUp ? "Create your account" : "Sign in to your account"}</p>
+        <label>Email<input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="username" /></label>
+        <label>Password<input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={signingUp ? 8 : undefined}
+          autoComplete={signingUp ? "new-password" : "current-password"} /></label>
+        {signingUp && (
+          <label>Confirm password<input type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} required autoComplete="new-password" /></label>
         )}
+        {signingUp && <p className="hint">At least 8 characters. New accounts are customer accounts.</p>}
         {error && <p className="error">{error}</p>}
-        <button className="primary" type="submit" disabled={busy}>{busy ? "Signing in…" : challenge ? "Set password" : "Sign in"}</button>
+        <button className="primary" type="submit" disabled={busy}>
+          {busy ? "Please wait…" : signingUp ? "Create account" : "Sign in"}
+        </button>
+        <button type="button" className="link" onClick={() => { setMode(signingUp ? "signin" : "signup"); setError(""); }}>
+          {signingUp ? "Already have an account? Sign in" : "New here? Create an account"}
+        </button>
       </form>
     </div>
   );

@@ -38,10 +38,14 @@ React app ──HTTPS──▶ API Gateway (HTTP API) + Cognito JWT authorizer
 
 ## API
 
-All routes need a Cognito ID token (`Authorization: Bearer <token>`).
+Sign up or sign in first; every other route needs the returned token (`Authorization: Bearer <token>`).
+Behind API Gateway with a Cognito authorizer, a Cognito ID token works the same way.
 
 | Method and path | Roles | Body or query | Returns |
 | --- | --- | --- | --- |
+| POST `/auth/signup` | anyone | `{"email", "password"}` (8+ characters) | `{"token", "email", "role": "customer"}`; 409 if the email exists |
+| POST `/auth/login` | anyone | `{"email", "password"}` | `{"token", "email", "role"}`; 401 wrong details; 429 after 5 wrong tries (15 min lock) |
+
 | POST `/ask` | everyone | `{"question": "How much did I spend on food last month?"}` | Answer, the tool calls behind it, `cached`, `elapsed_ms` |
 | POST `/sms/parse` | customer, admin | `{"sms": "..."}` | Extracted fields and category; nothing saved |
 | POST `/transactions` | customer, admin | The fields from `/sms/parse`, edited by the user | `{"id", "status", "category"}`; confidence < 0.7 → `needs_review`; a duplicate → 409 unless `allow_duplicate` |
@@ -118,7 +122,18 @@ Runtime **Python 3.12**, architecture **x86_64**, handler **`app.handler.lambda_
    `DATABASE_URL` (with `?sslmode=require`), `BEDROCK_MODEL_ID`, `MIN_GROUP=20`.
 6. **Load data**: Test tab → run the events in `infra/test-events.json` in order: `setup`, `seed`, `summary`.
    The summary event calls Bedrock for real; check its numbers against `/trends/spend`.
-7. **Cognito**: create a user pool (email sign-in) with an app client (no secret), groups `analyst` and
+7. **Web address and login (what this project uses)**: our account cannot use Cognito or API Gateway, so:
+   Lambda → Configuration → Function URL → Create, auth type **NONE**, CORS on, allowed origin = your
+   Vercel address, allowed headers `content-type, authorization`, methods `GET, POST`. The Lambda signs
+   users in itself (salted scrypt password hashes, HMAC-signed tokens valid 12 hours, a 15-minute lock
+   after 5 wrong passwords; the signing key is generated and kept in the database). Everyone signs up on
+   the website as a customer; give other roles from the Test tab:
+   `{"admin_task": "set_role", "email": "...", "role": "analyst"}`. Give the demo customer its history with
+   `{"admin_task": "attach", "email": "..."}`. Then skip to step 10 and set only `VITE_API_URL`
+   (the Function URL) and `VITE_DEV_AUTH=false`.
+
+   *Alternative with Cognito and API Gateway (steps 7 to 9):*
+   **Cognito**: create a user pool (email sign-in) with an app client (no secret), groups `analyst` and
    `admin` (no group = customer), and three demo users. Add the analyst and admin users to their groups.
 8. **API Gateway**: create an HTTP API with the Lambda integration and all ten routes above.
    Add a JWT authorizer (issuer `https://cognito-idp.ap-south-1.amazonaws.com/<pool-id>`, audience = app

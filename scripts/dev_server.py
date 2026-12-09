@@ -75,6 +75,7 @@ class DevHandler(BaseHTTPRequestHandler):
             "version": "2.0", "rawPath": url.path,
             "requestContext": {"http": {"method": method, "path": url.path},
                                "authorizer": {"jwt": {"claims": claims}} if claims else {}},
+            "headers": {k.lower(): v for k, v in self.headers.items()},
             "queryStringParameters": dict(parse_qsl(url.query)),
             "body": body,
         }

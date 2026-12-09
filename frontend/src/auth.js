@@ -1,71 +1,60 @@
-// Sign-in. Production uses Amazon Cognito; local development (VITE_DEV_AUTH=true) skips it.
-import { AuthenticationDetails, CognitoUser, CognitoUserPool } from "amazon-cognito-identity-js";
+// Sign-in against the Lambda's own login (/auth/login, /auth/signup).
+// Local development (VITE_DEV_AUTH=true) skips it and picks a role directly.
 
 export const DEV_AUTH = import.meta.env.VITE_DEV_AUTH === "true";
+const BASE = (import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
+const KEY = "spendTrackerSession";
 
-const pool = DEV_AUTH
-  ? null
-  : new CognitoUserPool({
-      UserPoolId: import.meta.env.VITE_COGNITO_USER_POOL_ID,
-      ClientId: import.meta.env.VITE_COGNITO_CLIENT_ID,
-    });
-
-function roleFromToken(idToken) {
-  const groups = idToken.payload["cognito:groups"] || [];
-  if (groups.includes("admin")) return "admin";
-  if (groups.includes("analyst")) return "analyst";
-  return "customer";
+function save(session) {
+  localStorage.setItem(KEY, JSON.stringify(session));
+  return session;
 }
 
-function toUser(session) {
-  const id = session.getIdToken();
-  return { email: id.payload.email, role: roleFromToken(id), token: id.getJwtToken() };
-}
-
-// Resolves to {user} when signed in, or {needsNewPassword, complete(newPassword)} on first sign-in.
-export function signIn(email, password) {
-  if (DEV_AUTH) throw new Error("Use devSignIn in local development");
-  const cognitoUser = new CognitoUser({ Username: email, Pool: pool });
-  const details = new AuthenticationDetails({ Username: email, Password: password });
-  return new Promise((resolve, reject) => {
-    cognitoUser.authenticateUser(details, {
-      onSuccess: (session) => resolve({ user: toUser(session) }),
-      onFailure: (err) => reject(new Error(err.message || "Sign-in failed")),
-      newPasswordRequired: () =>
-        resolve({
-          needsNewPassword: true,
-          complete: (newPassword) =>
-            new Promise((ok, fail) =>
-              cognitoUser.completeNewPasswordChallenge(newPassword, {}, {
-                onSuccess: (session) => ok({ user: toUser(session) }),
-                onFailure: (err) => fail(new Error(err.message || "Could not set the password")),
-              }),
-            ),
-        }),
-    });
-  });
-}
-
-// Restores a saved Cognito session (refreshing the token if needed).
-export function currentUser() {
-  if (DEV_AUTH) {
-    const saved = sessionStorage.getItem("devUser");
-    return Promise.resolve(saved ? JSON.parse(saved) : null);
+function expiry(token) {
+  try {
+    const payload = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+    return payload.exp * 1000;
+  } catch {
+    return 0;
   }
-  const cognitoUser = pool.getCurrentUser();
-  if (!cognitoUser) return Promise.resolve(null);
-  return new Promise((resolve) =>
-    cognitoUser.getSession((err, session) => resolve(err || !session?.isValid() ? null : toUser(session))),
-  );
+}
+
+async function post(path, email, password) {
+  let res;
+  try {
+    res = await fetch(BASE + path, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: email.trim(), password }),
+    });
+  } catch {
+    throw new Error("Can't reach the server. Check your connection and try again.");
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  return save({ email: data.email, role: data.role, token: data.token });
+}
+
+export const signIn = (email, password) => post("/auth/login", email, password);
+export const signUp = (email, password) => post("/auth/signup", email, password);
+
+// The saved session, or null if there is none or it has expired.
+export function currentUser() {
+  const saved = JSON.parse(localStorage.getItem(DEV_AUTH ? "devUser" : KEY) || "null");
+  if (!saved) return Promise.resolve(null);
+  if (!DEV_AUTH && expiry(saved.token) < Date.now()) {
+    localStorage.removeItem(KEY);
+    return Promise.resolve(null);
+  }
+  return Promise.resolve(saved);
 }
 
 export function devSignIn(sub, role) {
   const user = { email: `${sub}@example.com`, role, sub, token: null };
-  sessionStorage.setItem("devUser", JSON.stringify(user));
+  localStorage.setItem("devUser", JSON.stringify(user));
   return user;
 }
 
 export function signOut() {
-  if (DEV_AUTH) sessionStorage.removeItem("devUser");
-  else pool.getCurrentUser()?.signOut();
+  localStorage.removeItem(DEV_AUTH ? "devUser" : KEY);
 }

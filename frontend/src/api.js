@@ -1,5 +1,5 @@
-// Calls the Lambda API (through API Gateway, or the local dev server).
-import { DEV_AUTH } from "./auth";
+// Calls the Lambda API (its Function URL, or the local dev server).
+import { DEV_AUTH, signOut } from "./auth";
 
 const BASE = (import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
 
@@ -20,7 +20,11 @@ export async function api(user, method, path, { body, query } = {}) {
   }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    if (res.status === 401) throw new Error("Your session has ended. Please sign in again.");
+    if (res.status === 401) {
+      signOut();
+      window.location.reload();
+      throw new Error("Your session has ended. Please sign in again.");
+    }
     throw new Error(data.error || `Request failed (${res.status})`);
   }
   return data;
