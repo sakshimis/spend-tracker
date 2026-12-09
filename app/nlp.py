@@ -70,6 +70,7 @@ def _load(name):
         session = ort.InferenceSession(str(folder / "model.onnx"), opts, providers=["CPUExecutionProvider"])
         tokenizer = Tokenizer.from_file(str(folder / "tokenizer.json"))
         tokenizer.enable_truncation(MAX_TOKENS)
+        tokenizer.no_padding()
         labels = json.loads((folder / "labels.json").read_text())
         _loaded[name] = (session, tokenizer, labels)
     except Exception:  # noqa: BLE001 - a missing or broken model must never break the app
