@@ -1,6 +1,9 @@
-"""AWS Lambda entry point for API Gateway (HTTP API, payload format 2.0, Cognito JWT authorizer).
+"""AWS Lambda entry point. Works behind a Lambda Function URL (app login with Bearer tokens) or
+API Gateway HTTP API with a Cognito JWT authorizer; both send payload format 2.0.
 
 Routes                                   Roles
+  POST /auth/signup {"email","password"} anyone (creates a customer)
+  POST /auth/login  {"email","password"} anyone
   POST /sms/parse                        customer, admin
   POST /transactions                     customer, admin
   POST /transactions/{id}/note           customer, admin
@@ -19,7 +22,9 @@ import re
 
 import time
 
-from app import agent, qa, tools
+import base64
+
+from app import agent, auth, qa, tools
 from app import db as dbmod
 from app.weeks import last_completed_week
 
@@ -99,10 +104,33 @@ def _require(user, *roles):
 
 
 def _body(event):
+    raw = event.get("body") or "{}"
     try:
-        return json.loads(event.get("body") or "{}")
-    except json.JSONDecodeError:
+        if event.get("isBase64Encoded"):
+            raw = base64.b64decode(raw).decode()
+        data = json.loads(raw)
+    except (json.JSONDecodeError, ValueError, UnicodeDecodeError):
         raise HttpError(400, "Body must be JSON") from None
+    if not isinstance(data, dict):
+        raise HttpError(400, "Body must be a JSON object")
+    return data
+
+
+def _bearer(event):
+    headers = {k.lower(): v for k, v in (event.get("headers") or {}).items()}
+    value = headers.get("authorization", "")
+    return value[7:].strip() if value.lower().startswith("bearer ") else None
+
+
+def _signed_in_user(db, event):
+    """Cognito claims from API Gateway if present, otherwise the app's own Bearer token."""
+    claims = _claims(event)
+    if claims:
+        return _current_user(db, claims)
+    user = auth.user_from_token(db, _bearer(event))
+    if not user:
+        raise HttpError(401, "Not signed in")
+    return user
 
 
 def _admin_task(event):
@@ -119,11 +147,22 @@ def _admin_task(event):
                                     weeks=int(event.get("weeks", 12)), end_week=event.get("end_week"))
             return {"ok": True, "result": result}
         if task == "attach":
+            if event.get("email"):
+                return {"ok": True, "result": {"user_id": seed_demo.attach_history_to_email(db, event["email"])}}
             return {"ok": True, "result": {"user_id": seed_demo.attach_history(db, event["cognito_sub"])}}
+        if task == "set_role":
+            role = event.get("role")
+            if role not in ("customer", "analyst", "admin"):
+                raise ValueError("role must be customer, analyst or admin")
+            row = db.one("UPDATE users SET role = :r WHERE lower(email) = lower(:e) RETURNING id, email, role",
+                         r=role, e=str(event.get("email", "")).strip())
+            if not row:
+                raise ValueError("no account with that email; sign up on the website first")
+            return {"ok": True, "result": row}
         if task == "summary":
             week = event.get("week") or last_completed_week()
             return {"ok": True, "result": agent.weekly_summary(db, week, bedrock=get_bedrock())}
-        return {"ok": False, "error": f"unknown admin_task {task!r}; use setup, seed, attach or summary"}
+        return {"ok": False, "error": f"unknown admin_task {task!r}; use setup, seed, attach, set_role or summary"}
     except Exception as exc:  # noqa: BLE001 - console output for the person running the task
         log.exception("admin task %s failed", task)
         return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
@@ -136,11 +175,15 @@ def lambda_handler(event, context):
     path = event.get("rawPath", "")
     query = event.get("queryStringParameters") or {}
     try:
-        claims = _claims(event)
-        if not claims:
-            raise HttpError(401, "Not signed in")
+        if method == "POST" and path in ("/auth/signup", "/auth/login"):
+            db = get_db()
+            data = _body(event)
+            if path == "/auth/signup":
+                return _reply(201, auth.signup(db, data.get("email"), data.get("password")))
+            return _reply(200, auth.login(db, data.get("email"), data.get("password")))
+
         db = get_db()
-        user = _current_user(db, claims)
+        user = _signed_in_user(db, event)
 
         if method == "POST" and path == "/ask":
             question = _body(event).get("question")
@@ -207,7 +250,7 @@ def lambda_handler(event, context):
 
         raise HttpError(404, "Not found")
 
-    except HttpError as exc:
+    except (HttpError, auth.AuthError) as exc:
         return _reply(exc.status, {"error": str(exc)})
     except tools.DuplicateTransaction as exc:
         return _reply(409, {"error": str(exc)})

@@ -123,6 +123,23 @@ def attach_history(db, cognito_sub, from_sub="demo-customer-001"):
     return updated["id"]
 
 
+def attach_history_to_email(db, email, from_sub="demo-customer-001"):
+    """Move a seeded demo customer's history to an app login (signed up by email), for the live demo."""
+    target = db.one("SELECT id FROM users WHERE lower(email) = lower(:e)", e=str(email).strip())
+    if not target:
+        raise ValueError(f"no account with email {email}; sign up on the website first")
+    if db.one("SELECT count(*) AS n FROM transactions WHERE user_id = :u", u=target["id"])["n"]:
+        raise ValueError("that login already has transactions; nothing changed")
+    demo = db.one("SELECT id FROM users WHERE cognito_sub = :s", s=from_sub)
+    if not demo:
+        raise ValueError(f"no seeded user {from_sub}; run the seed first")
+    db.run("UPDATE users SET segment = (SELECT segment FROM users WHERE id = :d) WHERE id = :t", d=demo["id"], t=target["id"])
+    db.run("UPDATE transactions SET user_id = :t WHERE user_id = :d", t=target["id"], d=demo["id"])
+    db.run("UPDATE budgets SET user_id = :t WHERE user_id = :d", t=target["id"], d=demo["id"])
+    db.run("DELETE FROM users WHERE id = :d", d=demo["id"])
+    return target["id"]
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--setup", action="store_true", help="create tables and reference data")

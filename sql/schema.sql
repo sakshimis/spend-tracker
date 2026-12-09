@@ -63,3 +63,14 @@ CREATE TABLE IF NOT EXISTS llm_cache (
   response     TEXT NOT NULL,
   created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- App login (used with a Lambda Function URL when Cognito is not available). Safe to run more than once.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS failed_logins INT NOT NULL DEFAULT 0;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS locked_until TIMESTAMPTZ;
+CREATE UNIQUE INDEX IF NOT EXISTS users_email_unique ON users (lower(email)) WHERE email IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS app_secrets (
+  name   TEXT PRIMARY KEY,
+  value  TEXT NOT NULL
+);
