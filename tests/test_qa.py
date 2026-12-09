@@ -116,6 +116,17 @@ def test_mood_summary_lists_the_regret_purchases_newest_first(db, me):
     assert "impulse buy" not in json.dumps(out)       # still no note text
 
 
+def test_compare_periods_breaks_the_change_down_by_category_on_the_same_dates(db, me):
+    out = tools_for(db, me).compare_periods(
+        first_start="2026-10-01", first_end="2026-10-31",
+        second_start="2026-11-01", second_end="2026-11-30")
+    cats = {c["category"]: c for c in out["by_category"]}
+    assert cats["Shopping"]["first_total"] == 0.0 and cats["Shopping"]["second_total"] == 2500.0
+    assert cats["Shopping"]["change_display"] == "₹2,500.00"
+    assert cats["Groceries"]["change"] == -1200.0
+    assert out["by_category"][0]["category"] == "Shopping"     # biggest move first
+
+
 def test_compare_periods_flags_periods_of_different_length(db, me):
     out = tools_for(db, me).compare_periods(
         first_start="2026-10-01", first_end="2026-10-31",
