@@ -138,3 +138,38 @@ def test_duplicate_save_returns_409(app):
     assert call(app, event("POST", "/transactions", sub="dup", body=body))[0] == 201
     code, res = call(app, event("POST", "/transactions", sub="dup", body=body))
     assert code == 409 and "already" in res["error"]
+
+
+def test_get_db_retries_while_the_database_wakes_up(monkeypatch):
+    """Neon's free tier sleeps when idle; the first connection after that can time out."""
+    import pg8000
+    from app import db as dbmod
+    attempts, slept = [], []
+
+    def flaky_connect():
+        attempts.append(1)
+        if len(attempts) < 3:
+            raise pg8000.exceptions.InterfaceError("network error")
+        return object()
+
+    monkeypatch.setattr(handler, "_db", None)
+    monkeypatch.setattr(dbmod, "connect", flaky_connect)
+    monkeypatch.setattr(handler.time, "sleep", slept.append)
+    assert handler.get_db() is not None
+    assert len(attempts) == 3 and len(slept) == 2
+    monkeypatch.setattr(handler, "_db", None)
+
+
+def test_get_db_gives_up_after_a_few_tries(monkeypatch):
+    import pg8000
+    from app import db as dbmod
+
+    def down():
+        raise pg8000.exceptions.InterfaceError("network error")
+
+    monkeypatch.setattr(handler, "_db", None)
+    monkeypatch.setattr(dbmod, "connect", down)
+    monkeypatch.setattr(handler.time, "sleep", lambda s: None)
+    with pytest.raises(pg8000.exceptions.InterfaceError):
+        handler.get_db()
+    monkeypatch.setattr(handler, "_db", None)
