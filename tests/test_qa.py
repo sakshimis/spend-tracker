@@ -242,3 +242,21 @@ def test_analyst_period_tool_is_anonymised(crowd):
 def test_question_length_checked(db, me, question):
     with pytest.raises(ValueError):
         qa.ask(db, me, "customer", question, bedrock=FakeBedrock([]), today=TODAY)
+
+
+def test_food_covers_delivery_and_groceries_with_split(db):
+    me = make_user(db, "food-test")
+    add_txn(db, me, "Swiggy", 400, "2026-11-05")
+    add_txn(db, me, "BigBasket", 600, "2026-11-06")
+    out = tools_for(db, me).spend_total(start_date="2026-11-01", end_date="2026-11-30", category="food")
+    assert out["category"] == "Food Delivery + Groceries"
+    assert out["total"] == 1000.0 and out["transactions"] == 2
+    assert {s["category"]: s["total"] for s in out["split"]} == {"Food Delivery": 400.0, "Groceries": 600.0}
+
+
+def test_answer_cache_misses_after_new_transaction(db):
+    me = make_user(db, "food-test")
+    add_txn(db, me, "Swiggy", 400, "2026-11-05")
+    before = qa._data_version(db, "customer", me)
+    add_txn(db, me, "Swiggy", 100, "2026-11-07")
+    assert qa._data_version(db, "customer", me) != before

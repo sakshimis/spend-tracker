@@ -17,13 +17,14 @@ from app.db import json_default
 from app.money import inr  # noqa: F401  (re-exported for callers)
 from app.weeks import month_bounds
 
-PROMPT_VERSION = "ask-v3"
+PROMPT_VERSION = "ask-v4"
 IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
 MAX_SPAN_DAYS = 731
 MAX_QUESTION_CHARS = 500
 
 _SYNONYMS = {
-    "food": "Food Delivery", "food delivery": "Food Delivery", "eating out": "Food Delivery",
+    "food": "Food Delivery + Groceries", "food and groceries": "Food Delivery + Groceries",
+    "eating": "Food Delivery + Groceries", "food delivery": "Food Delivery", "eating out": "Food Delivery",
     "restaurants": "Food Delivery", "restaurant": "Food Delivery", "takeaway": "Food Delivery",
     "grocery": "Groceries", "groceries": "Groceries", "kirana": "Groceries",
     "travel": "Travel", "transport": "Travel", "cab": "Travel", "cabs": "Travel", "commute": "Travel",
@@ -85,8 +86,12 @@ class CustomerTools:
         sql = ["t.user_id = :uid", "t.txn_date >= :s", "t.txn_date < :e", "t.txn_type = :tt"]
         params = {"uid": self.user_id, "s": start, "e": end, "tt": txn_type}
         if category:
-            sql.append("c.name = :cat")
-            params["cat"] = category
+            names = category.split(" + ")   # a group such as "Food Delivery + Groceries"
+            marks = []
+            for i, name in enumerate(names):
+                params[f"cat{i}"] = name
+                marks.append(f":cat{i}")
+            sql.append(f"c.name IN ({', '.join(marks)})")
         if merchant:
             sql.append("(m.name ILIKE :merch OR m.upi_vpa ILIKE :merch)")
             params["merch"] = f"%{str(merchant).strip()}%"
@@ -102,9 +107,15 @@ class CustomerTools:
         cat = self._category(category)
         where, params = self._where(start, end, cat, merchant, txn_type)
         row = self.db.one(f"SELECT coalesce(sum(t.amount), 0) AS total, count(*) AS n {self._FROM} WHERE {where}", **params)
-        return {"start_date": str(start_date), "end_date": str(end_date), "category": cat, "merchant": merchant,
-                "txn_type": txn_type, "total": round(row["total"], 2), "total_display": inr(row["total"]),
-                "transactions": row["n"]}
+        out = {"start_date": str(start_date), "end_date": str(end_date), "category": cat, "merchant": merchant,
+               "txn_type": txn_type, "total": round(row["total"], 2), "total_display": inr(row["total"]),
+               "transactions": row["n"]}
+        if cat and " + " in cat:   # show how a group splits, e.g. delivery vs groceries
+            rows = self.db.all(f"SELECT c.name AS category, sum(t.amount) AS total, count(*) AS n {self._FROM} "
+                               f"WHERE {where} GROUP BY c.name ORDER BY total DESC", **params)
+            out["split"] = [{"category": r["category"], "total": round(r["total"], 2),
+                             "total_display": inr(r["total"]), "transactions": r["n"]} for r in rows]
+        return out
 
     def spend_by_category(self, start_date, end_date):
         start, end = _range(start_date, end_date)
@@ -222,7 +233,10 @@ def _spec(name, description, properties=None, required=()):
 
 
 _D = {"type": "string", "description": "Date as YYYY-MM-DD (inclusive)"}
-_CAT = {"type": "string", "description": "Optional spending category, e.g. Food Delivery, Groceries, Travel"}
+_CAT = {"type": "string", "description": ("Optional spending category, e.g. Food Delivery, Groceries, Travel. "
+                                          "If the user just says 'food', pass 'food': it covers Food Delivery and "
+                                          "Groceries and the result includes a split. Use 'Food Delivery' only when "
+                                          "they mean delivery or eating out.")}
 _MERCH = {"type": "string", "description": "Optional merchant name, e.g. Swiggy"}
 
 CUSTOMER_TOOL_SPECS = [
