@@ -11,16 +11,20 @@ export default function Review({ user }) {
 
   return (
     <section>
-      <h2>Review queue</h2>
-      <p className="muted">Transactions the SMS reader was unsure about (confidence below 0.7).</p>
+      <div className="page-head">
+        <div>
+          <h2>Review queue</h2>
+          <p className="muted">Entries the SMS model was less than 70% sure about.</p>
+        </div>
+      </div>
       {error && <p className="error">{error}</p>}
-      {items && items.length === 0 && <p className="muted">Nothing to review.</p>}
+      {items && items.length === 0 && <p className="empty">Nothing waiting for review.</p>}
       {items && items.length > 0 && (
         <table>
-          <thead><tr><th>Date</th><th>Merchant</th><th>Category</th><th className="num">Amount</th><th className="num">Confidence</th></tr></thead>
+          <thead><tr><th>Date</th><th>Paid to</th><th>Category</th><th className="num">Amount</th><th className="num">Model confidence</th></tr></thead>
           <tbody>{items.map((t) => (
-            <tr key={t.id}><td>{t.txn_date}</td><td>{t.merchant || "Unknown"}</td><td>{t.category || "-"}</td>
-              <td className="num">{inr(t.amount)}</td><td className="num">{Number(t.ner_confidence).toFixed(2)}</td></tr>
+            <tr key={t.id}><td>{t.txn_date}</td><td>{t.merchant || "Unknown"}</td><td>{t.category || "Other"}</td>
+              <td className="num">{inr(t.amount)}</td><td className="num">{Math.round(Number(t.ner_confidence) * 100)}%</td></tr>
           ))}</tbody>
         </table>
       )}
