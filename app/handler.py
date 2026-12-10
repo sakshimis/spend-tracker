@@ -15,14 +15,14 @@ Routes                                   Roles
   GET  /admin/review-queue               admin
   POST /ask {"question": "..."}          everyone: customers about their own data, analysts/admins anonymised
 """
+import base64
 import json
 import logging
 import os
 import re
-
 import time
 
-import base64
+import pg8000
 
 from app import agent, auth, qa, tools
 from app import db as dbmod
@@ -35,11 +35,22 @@ _db = None
 _bedrock = None
 
 
-def get_db():
-    """One connection per Lambda instance, reused across calls."""
+def get_db(attempts=3):
+    """One connection per Lambda instance, reused across calls.
+
+    Neon's free database sleeps when idle and the first connection after that can time out while it wakes,
+    so connecting is tried a few times with a short pause."""
     global _db
     if _db is None:
-        _db = dbmod.Db(dbmod.connect())
+        for attempt in range(1, attempts + 1):
+            try:
+                _db = dbmod.Db(dbmod.connect())
+                break
+            except pg8000.exceptions.InterfaceError:
+                if attempt == attempts:
+                    raise
+                log.warning("database not reachable yet (attempt %s); retrying", attempt)
+                time.sleep(2 * attempt)
     return _db
 
 

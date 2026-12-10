@@ -49,7 +49,7 @@ def connect(url=None):
         port=cfg["port"],
         database=cfg["database"],
         ssl_context=_ssl_context(cfg["sslmode"]),
-        timeout=10,
+        timeout=20,
     )
 
 
