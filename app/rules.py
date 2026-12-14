@@ -20,6 +20,8 @@ _VERB_PAYEE = re.compile(r"\b(?:paid|pay|gave|give|sent|send)\s+(?:my|the|our)\s
                          r"(?:rs\.?\s*|₹\s*|inr\s*|rupees?\s*)?\d", re.I)
 _KO_PAYEE = re.compile(r"^\s*([A-Za-z][A-Za-z ]{0,30}?)\s+(?:wale\s+|wala\s+|wali\s+)?ko\b", re.I)
 _ACCOUNT = re.compile(r"\b(?:a/c|ac|acct|account|card)\b\.?\s*(?:no\.?\s*)?[x*]+(\d{3,4})", re.I)
+# Plain English: "to my account number 50067677899", "account no 1234": keep the last 4 digits only.
+_ACCOUNT_FULL = re.compile(r"\b(?:a/c|ac|acct|account|card)\s*(?:number|num|no\.?)?\s*[:#]?\s*\d*?(\d{4})\b", re.I)
 _DATE = re.compile(
     r"\b(\d{4}-\d{2}-\d{2}|\d{1,2}[-/][A-Za-z]{3}[-/]\d{2,4}|\d{1,2}[-/]\d{1,2}[-/]\d{2,4}|\d{1,2}[A-Za-z]{3}\d{2,4}"
     r"|day before yesterday|yesterday|today)\b", re.I
@@ -27,7 +29,7 @@ _DATE = re.compile(
 _VPA = re.compile(r"\b([\w.\-]+@[a-z]+)\b", re.I)
 _PAYEE = re.compile(
     r"\b(?:at|to|from|by)\s+([A-Za-z][A-Za-z0-9&.' ]{0,40}?)"
-    r"(?=\s+(?:on|via|for|ref|upi|by|today|yesterday|through|using|in|as)\b|\s*[.,(!]|\s*$)",
+    r"(?=\s+(?:on|via|for|ref|upi|by|today|yesterday|through|using|in|into|as|to|from|and|with)\b|\s*[.,(!]|\s*$)",
     re.I,
 )
 # "Ramesh sent me 300", "Priya paid me back 500": the payer comes first.
@@ -55,7 +57,7 @@ def rules_extract(sms):
     """Rule-based version: regular expressions for amount, account, date and payee."""
     sms = sms or ""
     amount = _AMOUNT.search(sms) or _AMOUNT_AFTER.search(sms) or _AMOUNT_BARE.search(sms)
-    account = _ACCOUNT.search(sms)
+    account = _ACCOUNT.search(sms) or _ACCOUNT_FULL.search(sms)
     date = _DATE.search(sms)
     vpa = _VPA.search(sms)
     payer = _PAYER.search(sms)

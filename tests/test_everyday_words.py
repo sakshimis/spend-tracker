@@ -69,3 +69,8 @@ def test_plain_english_entry_saves_with_today(db):
     out = tools.save_transaction(db, uid, fields, confidence=0.9)
     row = db.one("SELECT amount, txn_date FROM transactions WHERE id = :i", i=out["id"])
     assert row["amount"] == 500 and out["category"] == "Groceries"
+
+
+def test_received_into_my_account_number():
+    out = rules.rules_extract("I got 500000 from Archit to my account number 50067677899")
+    assert (out["txn_type"], out["amount"], out["merchant"], out["account_last4"]) == ("credit", 500000, "Archit", "7899")
