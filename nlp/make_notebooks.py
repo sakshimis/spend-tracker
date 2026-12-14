@@ -198,6 +198,7 @@ from IPython.display import Markdown, display
 os.environ['NLP_MODEL_DIR'] = str(OUT / 'models')
 app_nlp.reset()
 BASELINE = 'openai/gpt-oss-120b'
+RUN_GROQ_BASELINE = False   # True re-runs the slow Groq comparison (about 20 min, uses Groq's daily quota)
 gq = Groq(GROQ_KEY, model=BASELINE)
 
 def bert_sms(text):
@@ -207,10 +208,10 @@ def bert_sms(text):
 results, table_md = pipeline.compare(
     sms_test, notes_test,
     {'Rules (regex)': lambda t: pipeline.rules_sms(app_rules.rules_extract, t),
-     f'Groq zero-shot ({BASELINE})': lambda t: pipeline.groq_sms(gq, t),
+     **({f'Groq zero-shot ({BASELINE})': lambda t: pipeline.groq_sms(gq, t)} if RUN_GROQ_BASELINE else {}),
      'DistilBERT fine-tuned (ONNX int8)': bert_sms},
     {'Rules (keywords)': lambda t: pipeline.rules_mood(app_rules.rules_sentiment, t),
-     f'Groq zero-shot ({BASELINE})': lambda t: pipeline.groq_mood(gq, t),
+     **({f'Groq zero-shot ({BASELINE})': lambda t: pipeline.groq_mood(gq, t)} if RUN_GROQ_BASELINE else {}),
      'DistilBERT fine-tuned (ONNX int8)': lambda t: app_nlp.read_mood(t)['label']})
 results['model_size_mb'] = {'ner': round(ner_mb, 1), 'mood': round(mood_mb, 1)}
 (OUT / 'results.md').write_text(table_md)
