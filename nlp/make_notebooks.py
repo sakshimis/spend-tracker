@@ -1,6 +1,6 @@
 """Build the two Colab notebooks from the tested modules, so the notebooks run exactly the code the tests check.
 
-    python nlp/make_notebooks.py   ->  notebooks/01_make_data.ipynb, notebooks/02_train_evaluate.ipynb
+    python nlp/make_notebooks.py   ->  notebooks/01_make_data.ipynb, 02_train_evaluate.ipynb, 03_real_sms_test.ipynb
 """
 import json
 import pathlib
@@ -268,9 +268,111 @@ print('Uploaded. Tell Claude:  NLP_MODEL_REPO =', REPO)
 ]
 
 
+NB3 = [
+    md("""
+# 03 · Test on 2,419 real ICICI bank SMS (finee-dataset)
+
+The public Hugging Face dataset `Ranjit0034/finee-dataset` (Apache 2.0) has 152,519 rows. Its card says 2,419 of
+them are **real, anonymised ICICI Bank SMS with hand-checked labels**; the rest are synthetic. The real rows are the
+ones whose labels keep the bank's raw date and the UPI reference, so this notebook picks exactly those, saves them as
+`finee_real_icici_sms_2419.csv`, and scores the regex rules and your fine-tuned BERT on them.
+
+No GPU, no Drive and no keys needed. **Runtime → Run all**, about 5 minutes (most of it is the 200 MB download).
+"""),
+    code("!pip -q install onnxruntime tokenizers huggingface_hub"),
+    module("nlp/evaluate.py"), module("app/nlp.py", "app_nlp.py"), module("app/rules.py", "app_rules.py"),
+    md("## Pick out the 2,419 real SMS"),
+    code("""
+import csv, json
+from huggingface_hub import hf_hub_download
+
+rows, seen = [], set()
+for split in ('train', 'valid', 'test'):
+    path = hf_hub_download('Ranjit0034/finee-dataset', f'data/{split}.jsonl', repo_type='dataset')
+    for line in open(path, encoding='utf-8'):
+        if 'reference' not in line:
+            continue
+        m = json.loads(line)['messages']
+        try:
+            o = json.loads(m[2]['content'])
+        except ValueError:
+            continue
+        # real rows: raw bank date + UPI reference; synthetic rows carry category / bank / language instead
+        if o.get('reference') and o.get('date') and not (o.get('category') or o.get('language') or o.get('bank')):
+            sms = m[1]['content'].split('\\n\\n', 1)[1]
+            if sms not in seen:
+                seen.add(sms)
+                rows.append({'sms': sms, 'amount': o.get('amount'), 'txn_type': o.get('type'),
+                             'account': o.get('account'), 'date': o.get('date'),
+                             'merchant': o.get('beneficiary') or o.get('merchant') or '',
+                             'is_p2m': o.get('is_p2m'), 'reference': o.get('reference'), 'hf_split': split})
+
+with open('finee_real_icici_sms_2419.csv', 'w', newline='', encoding='utf-8') as fh:
+    w = csv.DictWriter(fh, fieldnames=['id'] + list(rows[0]))
+    w.writeheader()
+    for i, r in enumerate(rows, 1):
+        w.writerow({'id': i, **r})
+debits = sum(r['txn_type'] == 'debit' for r in rows)
+print(f'{len(rows)} real SMS: {debits} debit, {len(rows) - debits} credit; accounts: {sorted({r["account"] for r in rows})}')
+print('Saved finee_real_icici_sms_2419.csv')
+"""),
+    md("## Score the rules and BERT"),
+    code("""
+import os, time, app_nlp, app_rules
+from evaluate import normalise, sms_scores, table
+from IPython.display import Markdown, display
+os.environ['NLP_MODEL_REPO'] = 'Sakshimishra12/spend-tracker-nlp'
+app_nlp.reset()
+
+def bert(t):
+    o = app_nlp.read_sms(t)
+    return {'amount': o['amount'], 'merchant': o['merchant'], 'date': o['date'], 'account': o['account_last4']}
+
+def rules(t):
+    o = app_rules.rules_extract(t)
+    return {'amount': o['amount'], 'merchant': o['merchant'], 'date': o['date'], 'account': o['account_last4']}
+
+gold = [{'amount': r['amount'], 'merchant': r['merchant'] or None, 'date': r['date'], 'account': r['account']} for r in rows]
+bert(rows[0]['sms'])   # load the model once so its download is not timed
+results, preds = {}, {}
+for name, fn in {'Rules (regex)': rules, 'DistilBERT fine-tuned (ONNX int8)': bert}.items():
+    t0 = time.perf_counter()
+    preds[name] = [fn(r['sms']) for r in rows]
+    ms = (time.perf_counter() - t0) * 1000 / len(rows)
+    results[name] = {**sms_scores(gold, preds[name]), 'ms_per_sms': ms}
+table_md = table(results)
+open('finee_results.md', 'w').write(f'Real ICICI SMS (finee-dataset), {len(rows)} messages\\n\\n' + table_md)
+display(Markdown(table_md))
+"""),
+    code("""
+# Where BERT goes wrong on real SMS
+from collections import Counter
+wrong = Counter()
+examples = []
+for r, g, p in zip(rows, gold, preds['DistilBERT fine-tuned (ONNX int8)']):
+    g, p = normalise(g), normalise(p)
+    bad = [k for k in g if g[k] != p[k]]
+    wrong.update(bad)
+    if bad and len(examples) < 10:
+        examples.append((r['sms'], [(k, g[k], p[k]) for k in bad]))
+print('Wrong fields:', dict(wrong))
+for sms, bad in examples:
+    print('-', sms[:120])
+    for k, want, got in bad:
+        print(f'    {k}: expected {want!r}, got {got!r}')
+"""),
+    code("""
+from google.colab import files
+files.download('finee_real_icici_sms_2419.csv')
+files.download('finee_results.md')
+"""),
+]
+
+
 def main():
     OUT.mkdir(exist_ok=True)
-    for name, cells, gpu in (("01_make_data.ipynb", NB1, False), ("02_train_evaluate.ipynb", NB2, True)):
+    for name, cells, gpu in (("01_make_data.ipynb", NB1, False), ("02_train_evaluate.ipynb", NB2, True),
+                            ("03_real_sms_test.ipynb", NB3, False)):
         (OUT / name).write_text(json.dumps(notebook(cells, gpu), indent=1, ensure_ascii=False))
         print("wrote", OUT / name)
 
