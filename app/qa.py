@@ -17,7 +17,7 @@ from app.db import json_default
 from app.money import inr  # noqa: F401  (re-exported for callers)
 from app.weeks import month_bounds
 
-PROMPT_VERSION = "ask-v4"
+PROMPT_VERSION = "ask-v5"
 IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
 MAX_SPAN_DAYS = 731
 MAX_QUESTION_CHARS = 500
@@ -351,8 +351,28 @@ def _data_version(db, role, user_id):
     return f"{row['t']}.{row['n']}.{row['b']}"
 
 
-def ask(db, user_id, role, question, bedrock, today=None, max_turns=6):
-    """Answer one plain-English question. Returns {"answer", "tool_calls", "cached"}."""
+MAX_HISTORY_TURNS = 4
+MAX_HISTORY_CHARS = 800
+_FOLLOW_UP_RULE = ("\n- This may be a follow-up. Earlier questions and answers in the conversation come before it: use them to "
+                   "understand words like \"and in October?\", \"those\" or \"why\", but call the tools again for every "
+                   "number. Never reuse a number from an earlier answer.")
+
+
+def clean_history(history):
+    """Keep the last few well-formed turns: [{"q": str, "a": str}], each cut to a safe length."""
+    turns = []
+    for turn in history or []:
+        if not isinstance(turn, dict):
+            continue
+        q, a = str(turn.get("q") or "").strip(), str(turn.get("a") or "").strip()
+        if q and a:
+            turns.append({"q": q[:MAX_HISTORY_CHARS], "a": a[:MAX_HISTORY_CHARS]})
+    return turns[-MAX_HISTORY_TURNS:]
+
+
+def ask(db, user_id, role, question, bedrock, today=None, max_turns=6, history=None):
+    """Answer one plain-English question, as part of a conversation when history is given.
+    Returns {"answer", "tool_calls", "trace", "turns_remembered", "cached"}."""
     question = (question or "").strip()
     if not question:
         raise ValueError("question is empty")
@@ -365,9 +385,11 @@ def ask(db, user_id, role, question, bedrock, today=None, max_turns=6):
     else:
         toolbox, specs, prompt = AnalystTools(db), ANALYST_TOOL_SPECS, _ANALYST_PROMPT
 
+    history = clean_history(history)
     scope = str(user_id) if role == "customer" else "all"
+    context = json.dumps([[_normalise(t["q"]), t["a"]] for t in history], ensure_ascii=False)
     key = hashlib.sha256("|".join([PROMPT_VERSION, MODEL_ID, role, scope, today.isoformat(),
-                                   _data_version(db, role, user_id), _normalise(question)]).encode()).hexdigest()
+                                   _data_version(db, role, user_id), context, _normalise(question)]).encode()).hexdigest()
     hit = db.get_cache(key)
     if hit:
         return {**json.loads(hit), "cached": True}
@@ -380,8 +402,13 @@ def ask(db, user_id, role, question, bedrock, today=None, max_turns=6):
         args = {k: v for k, v in tool_input.items() if k in allowed[name]}   # drops user_id, min_group, etc.
         return getattr(toolbox, name)(**args)
 
-    system = prompt.format(today=today.isoformat(), weekday=today.strftime("%A"))
-    answer, tool_calls = run_agent(bedrock, system, specs, call_tool, question, max_turns=max_turns, max_tokens=400)
-    result = {"question": question, "answer": answer, "tool_calls": tool_calls}
+    system = prompt.format(today=today.isoformat(), weekday=today.strftime("%A")) + _FOLLOW_UP_RULE
+    trace = [{"step": "start", "role": role, "today": today.isoformat(), "model": MODEL_ID,
+              "turns_remembered": len(history), "tools_available": sorted(allowed),
+              "data_scope": "only your own transactions" if role == "customer" else "groups of 20+ customers"}]
+    answer, tool_calls = run_agent(bedrock, system, specs, call_tool, question, max_turns=max_turns, max_tokens=400,
+                                   history=history, trace=trace)
+    result = {"question": question, "answer": answer, "tool_calls": tool_calls, "trace": trace,
+              "turns_remembered": len(history)}
     db.set_cache(key, json.dumps(result, default=json_default))
     return {**result, "cached": False}

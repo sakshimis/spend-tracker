@@ -42,6 +42,51 @@ function toolChip(c) {
   return [TOOL_LABEL[c.name] || c.name, what, when].filter(Boolean).join(": ");
 }
 
+const secs = (ms) => (ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${ms} ms`);
+
+function inputs(i = {}) {
+  return Object.entries(i)
+    .filter(([, v]) => v !== null && v !== undefined && v !== "")
+    .map(([k, v]) => `${k.replace(/_/g, " ")} ${/^\d{4}-\d{2}-\d{2}$/.test(v) ? fmtDate(v) : v}`)
+    .join(", ");
+}
+
+// Every step the app took to answer, in order: nothing hidden.
+function Trace({ steps }) {
+  return (
+    <ol className="trace">
+      {steps.map((s, i) => {
+        if (s.step === "start") {
+          return (
+            <li key={i}>
+              <strong>Set up.</strong> Signed in as {s.role}; the agent can see {s.data_scope}.{" "}
+              {s.tools_available.length} tools allowed. Remembering {s.turns_remembered} earlier{" "}
+              {s.turns_remembered === 1 ? "question" : "questions"}. Today is {fmtDate(s.today)}.
+            </li>
+          );
+        }
+        if (s.step === "model") {
+          const tokens = s.input_tokens != null ? `, ${s.input_tokens.toLocaleString("en-IN")} tokens in, ${s.output_tokens} out` : "";
+          return (
+            <li key={i}>
+              <strong>Claude, round {s.round}:</strong>{" "}
+              {s.decision === "call tools" ? `asked to run ${s.tools.map((t) => TOOL_LABEL[t] || t).join(" and ")}` : "wrote the answer from the tool results"}
+              <span className="muted"> ({secs(s.ms)}{tokens})</span>
+            </li>
+          );
+        }
+        return (
+          <li key={i} className={s.ok ? "" : "failed"}>
+            <strong>Database:</strong> ran {s.name}({inputs(s.input)}) for you only
+            <span className="muted"> ({secs(s.ms)})</span>
+            {!s.ok && <div className="small">Refused: {s.error}. Claude was told and tried again.</div>}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
 // Turn **bold** into <strong>, keep everything else as text.
 function Rich({ text }) {
   return text.split("\n").map((line, li) => (
@@ -71,7 +116,8 @@ export default function Ask({ user }) {
     setBusy(true);
     setItems((prev) => [...prev, { q, pending: true }]);
     try {
-      const res = await api(user, "POST", "/ask", { body: { question: q } });
+      const history = items.filter((it) => it.answer && !it.error).slice(-4).map((it) => ({ q: it.q, a: it.answer }));
+      const res = await api(user, "POST", "/ask", { body: { question: q, history } });
       setItems((prev) => prev.map((it, i) => (i === prev.length - 1 ? { q, ...res } : it)));
     } catch (err) {
       setItems((prev) => prev.map((it, i) => (i === prev.length - 1 ? { q, error: err.message } : it)));
@@ -89,8 +135,12 @@ export default function Ask({ user }) {
             {customer
               ? "Plain English is fine. Every number comes from your own transactions."
               : "Answers use anonymised groups of 20 or more customers."}
+            {" "}Follow-up questions are fine: it remembers this conversation.
           </p>
         </div>
+        {items.length > 0 && (
+          <button className="btn quiet" onClick={() => setItems([])} disabled={busy}>New conversation</button>
+        )}
       </div>
 
       {items.length === 0 && (
@@ -117,7 +167,16 @@ export default function Ask({ user }) {
                   <span>
                     {it.cached ? "Saved answer" : `${(it.elapsed_ms / 1000).toFixed(1)} s`}
                   </span>
+                  {it.turns_remembered > 0 && (
+                    <span>Used {it.turns_remembered} earlier {it.turns_remembered === 1 ? "question" : "questions"}</span>
+                  )}
                 </div>
+                {it.trace?.length > 0 && (
+                  <details>
+                    <summary>How this answer was made</summary>
+                    <Trace steps={it.trace} />
+                  </details>
+                )}
                 {it.tool_calls?.length > 0 && (
                   <details>
                     <summary>See the figures behind this answer</summary>

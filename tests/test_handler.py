@@ -122,6 +122,14 @@ def test_customer_can_ask_a_question(app):
     assert "elapsed_ms" in body
 
 
+def test_ask_accepts_conversation_history(app):
+    hist = [{"q": "What did I spend last week?", "a": "Summary text."}]
+    code, body = call(app, event("POST", "/ask", sub="crowd-1", body={"question": "And the week before?", "history": hist}))
+    assert code == 200 and body["turns_remembered"] == 1
+    code, _ = call(app, event("POST", "/ask", sub="crowd-1", body={"question": "x", "history": "not a list"}))
+    assert code == 400
+
+
 def test_ask_needs_a_question(app):
     code, body = call(app, event("POST", "/ask", body={}))
     assert code == 400

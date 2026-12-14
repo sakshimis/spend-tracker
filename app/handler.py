@@ -197,12 +197,16 @@ def lambda_handler(event, context):
         user = _signed_in_user(db, event)
 
         if method == "POST" and path == "/ask":
-            question = _body(event).get("question")
+            body = _body(event)
+            question = body.get("question")
             if not question:
                 raise HttpError(400, "question is required")
+            history = body.get("history") or []
+            if not isinstance(history, list):
+                raise HttpError(400, "history must be a list of {q, a}")
             started = time.monotonic()
             role = "customer" if user["role"] == "customer" else "analyst"
-            result = qa.ask(db, user["id"], role, question, bedrock=get_bedrock())
+            result = qa.ask(db, user["id"], role, question, bedrock=get_bedrock(), history=history)
             result["elapsed_ms"] = int((time.monotonic() - started) * 1000)
             return _reply(200, result)
 

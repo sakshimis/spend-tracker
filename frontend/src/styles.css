@@ -228,3 +228,9 @@ td.num, th.num { text-align: right; }
 @media (max-width: 860px) { .auth { grid-template-columns: 1fr; } .auth-side { padding: 28px; gap: 24px; } .auth-side h1 { font-size: 28px; } }
 .empty { padding: 28px 0; color: var(--muted); }
 .loading { min-height: 100vh; display: grid; place-items: center; color: var(--muted); }
+
+/* Ask: the step-by-step trace under an answer */
+.trace { margin: 8px 0 4px; padding-left: 20px; display: grid; gap: 6px; line-height: 1.45; }
+.trace li { padding-left: 2px; }
+.trace li.failed { color: var(--crimson); }
+.trace li.failed .small { color: var(--crimson); }

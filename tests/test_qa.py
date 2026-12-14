@@ -260,3 +260,50 @@ def test_answer_cache_misses_after_new_transaction(db):
     before = qa._data_version(db, "customer", me)
     add_txn(db, me, "Swiggy", 100, "2026-11-07")
     assert qa._data_version(db, "customer", me) != before
+
+
+# ---------------- conversation and trace ----------------
+
+def test_follow_up_question_gets_the_earlier_turns(db, me):
+    history = [{"q": "How much did I spend on food delivery in October?", "a": "You spent ₹1,000.00."}]
+    br = FakeBedrock([
+        tool_use(("spend_total", {"start_date": "2026-11-01", "end_date": "2026-11-30", "category": "Food Delivery"})),
+        final("In November you spent ₹0.00 on food delivery."),
+    ])
+    out = qa.ask(db, me, "customer", "And in November?", bedrock=br, today=TODAY, history=history)
+    msgs = br.requests[0]["messages"]
+    assert [m["role"] for m in msgs] == ["user", "assistant", "user"]
+    assert msgs[0]["content"][0]["text"].startswith("How much did I spend")
+    assert msgs[2]["content"][0]["text"] == "And in November?"
+    assert "follow-up" in br.requests[0]["system"][0]["text"]
+    assert out["turns_remembered"] == 1
+
+
+def test_history_is_trimmed_and_bad_turns_dropped():
+    turns = [{"q": f"q{i}", "a": f"a{i}"} for i in range(10)] + [{"q": "no answer"}, "junk"]
+    kept = qa.clean_history(turns)
+    assert [t["q"] for t in kept] == ["q6", "q7", "q8", "q9"]
+    assert qa.clean_history([{"q": "x" * 5000, "a": "y"}])[0]["q"] == "x" * qa.MAX_HISTORY_CHARS
+
+
+def test_same_words_in_a_different_conversation_are_not_served_from_cache(db, me):
+    qa.ask(db, me, "customer", "And in November?", bedrock=FakeBedrock([final("about food")]), today=TODAY,
+           history=[{"q": "food in October?", "a": "₹1,000"}])
+    out = qa.ask(db, me, "customer", "And in November?", bedrock=FakeBedrock([final("about travel")]), today=TODAY,
+                 history=[{"q": "travel in October?", "a": "₹500"}])
+    assert out["answer"] == "about travel" and out["cached"] is False
+
+
+def test_trace_shows_every_step(db, me):
+    br = FakeBedrock([
+        tool_use(("spend_total", {"start_date": "2026-10-01", "end_date": "2026-10-31", "category": "Pets"})),
+        tool_use(("spend_total", {"start_date": "2026-10-01", "end_date": "2026-10-31"})),
+        final("You spent ₹2,500.00 in October."),
+    ])
+    out = qa.ask(db, me, "customer", "October spend?", bedrock=br, today=TODAY)
+    steps = [(s["step"], s.get("name") or s.get("decision")) for s in out["trace"]]
+    assert steps == [("start", None), ("model", "call tools"), ("tool", "spend_total"), ("model", "call tools"),
+                     ("tool", "spend_total"), ("model", "write the answer")]
+    assert out["trace"][0]["data_scope"] == "only your own transactions"
+    assert out["trace"][2]["ok"] is False and "Pets" in out["trace"][2]["error"]
+    assert all(isinstance(s["ms"], int) for s in out["trace"] if s["step"] != "start")

@@ -6,6 +6,7 @@ so the same question is never sent twice.
 """
 import hashlib
 import json
+import time
 import os
 
 from app import tools
@@ -64,15 +65,24 @@ def _run_tool(db, name, tool_input):
     return func(db, week=str(tool_input.get("week", "")))
 
 
-def run_agent(bedrock, system_text, tool_specs, call_tool, user_text, max_turns=6, max_tokens=600):
+def run_agent(bedrock, system_text, tool_specs, call_tool, user_text, max_turns=6, max_tokens=600,
+              history=None, trace=None):
     """Generic Bedrock Converse tool-calling loop. Returns (answer_text, tool_calls).
 
     call_tool(name, input) runs one tool and returns a JSON-able dict; KeyError, ValueError
     or TypeError from it are sent back to the model as a tool error so it can correct itself.
+    history: earlier turns of this conversation, [{"q": question, "a": answer}, ...], oldest first.
+    trace: a list to append every step to (each model round and each tool run, with timings), so the
+    app can show exactly how an answer was made.
     """
-    messages = [{"role": "user", "content": [{"text": user_text}]}]
+    messages = []
+    for turn in history or []:
+        messages.append({"role": "user", "content": [{"text": turn["q"]}]})
+        messages.append({"role": "assistant", "content": [{"text": turn["a"]}]})
+    messages.append({"role": "user", "content": [{"text": user_text}]})
     tool_calls = []
-    for _ in range(max_turns):
+    for round_no in range(1, max_turns + 1):
+        started = time.monotonic()
         response = bedrock.converse(
             modelId=MODEL_ID,
             system=[{"text": system_text}],
@@ -82,7 +92,14 @@ def run_agent(bedrock, system_text, tool_specs, call_tool, user_text, max_turns=
         )
         message = response["output"]["message"]
         messages.append(message)
-        if response.get("stopReason") != "tool_use":
+        wants_tools = response.get("stopReason") == "tool_use"
+        if trace is not None:
+            usage = response.get("usage") or {}
+            trace.append({"step": "model", "round": round_no, "ms": int((time.monotonic() - started) * 1000),
+                          "input_tokens": usage.get("inputTokens"), "output_tokens": usage.get("outputTokens"),
+                          "decision": "call tools" if wants_tools else "write the answer",
+                          "tools": [b["toolUse"]["name"] for b in message["content"] if "toolUse" in b]})
+        if not wants_tools:
             text = "\n".join(b["text"] for b in message["content"] if "text" in b).strip()
             return text, tool_calls
 
@@ -92,6 +109,7 @@ def run_agent(bedrock, system_text, tool_specs, call_tool, user_text, max_turns=
                 continue
             use = block["toolUse"]
             call = {"name": use["name"], "input": use.get("input", {})}
+            tool_started = time.monotonic()
             try:
                 output = call_tool(use["name"], use.get("input", {}) or {})
                 call["output"] = output
@@ -106,7 +124,11 @@ def run_agent(bedrock, system_text, tool_specs, call_tool, user_text, max_turns=
                     "toolUseId": use["toolUseId"], "status": "error",
                     "content": [{"text": f"Error: {message_text}"}],
                 }})
+            call["ms"] = int((time.monotonic() - tool_started) * 1000)
             tool_calls.append(call)
+            if trace is not None:
+                trace.append({"step": "tool", "round": round_no, "name": call["name"], "input": call["input"],
+                              "ms": call["ms"], "ok": "error" not in call, "error": call.get("error")})
         messages.append({"role": "user", "content": results})
 
     raise RuntimeError("The agent did not finish within the turn limit")
