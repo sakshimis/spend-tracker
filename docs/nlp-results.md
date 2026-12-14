@@ -77,15 +77,17 @@ anonymised ICICI Bank SMS with hand-checked labels. Notebook 03 picks exactly th
 the raw bank date and UPI reference) and scores both systems. All 2,419 come from one account (XX556) in two layouts
 (UPI debit "...; NAME credited" and UPI credit "... from NAME"): 2,277 debits, 142 credits. None were used in training.
 
-| Real ICICI SMS (2,419) | Rules (regex) | DistilBERT, first decoder | DistilBERT, whole-word decoder |
-|---|---|---|---|
-| Amount accuracy | 100.0% | 100.0% | 100.0% |
-| Merchant accuracy | 6.1% | 37.2% | **55.1%** |
-| Date accuracy | 100.0% | 100.0% | 100.0% |
-| Account accuracy | 0.0% | 100.0% | 100.0% |
-| F1 | 68.0% | 85.5% | **90.0%** |
-| All fields correct | 0.0% | 37.2% | **55.1%** |
-| Time per SMS | 0.05 ms | 78 ms | 69 ms |
+| Real ICICI SMS (2,419) | Rules (regex) | DistilBERT, first decoder | Whole-word decoder | Retrained with new layouts |
+|---|---|---|---|---|
+| Amount accuracy | 100.0% | 100.0% | 100.0% | 100.0% |
+| Merchant accuracy | 6.1% | 37.2% | 55.1% | **95.5%** |
+| Date accuracy | 100.0% | 100.0% | 100.0% | 100.0% |
+| Account accuracy | 0.0% | 100.0% | 100.0% | 100.0% |
+| Precision | 100.0% | - | 91.3% | 98.9% |
+| Recall | 51.5% | - | 88.8% | 98.9% |
+| F1 | 68.0% | 85.5% | 90.0% | **98.9%** |
+| All fields correct | 0.0% | 37.2% | 55.1% | **95.5%** |
+| Time per SMS | 0.12 ms | 78 ms | 69 ms | 86 ms |
 
 - The rules miss every account because ICICI masks it to three digits (XX556) and the regex expects four.
 - BERT gets amount, date and account right on every message. All of its errors are payee names.
@@ -93,6 +95,7 @@ the raw bank date and UPI reference) and scores both systems. All 2,419 come fro
   words fixed that: payee accuracy 37.2% to 55.1% with no retraining.
 - The remaining errors are words the model tags as "not a field": surnames ("SUDARSANA BEHER" read as "sudarsana")
   and shop names it never saw in this position ("Jio Mobility", "Medicine Store"). Training has no layout where the
-  payee comes just before "credited". Next step: add that layout to the templates (with made-up names, so the real
-  test set stays unseen) and retrain.
+  payee comes just before "credited". Six layouts were then added to the templates with made-up names (payee before
+  "credited", bank-truncated names, masked UPI ids, auto-debit alerts, card UPI alerts) and the model retrained:
+  95.5% of the real SMS are now read fully correct. The layout is in training; none of these messages or names are.
 - About 10 rows have no payee label in the dataset itself, so 100% payee accuracy is not reachable.
