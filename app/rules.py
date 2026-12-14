@@ -6,18 +6,47 @@ Pure functions with no database access, so the training notebook can import this
 import datetime as dt
 import re
 
-_AMOUNT = re.compile(r"(?:rs\.?|inr|₹)\s*([\d,]+(?:\.\d{1,2})?)", re.I)
-_ACCOUNT = re.compile(r"\b(?:a/c|ac|acct|account|card)\b\.?\s*(?:no\.?\s*)?[x*]+(\d{4})", re.I)
+_MONEY = r"(?:rs\.?|inr|₹|rupees?|rupaye|rupay|rupiya)"
+_NUM = r"(\d[\d,]*(?:\.\d{1,2})?)"
+_AMOUNT = re.compile(rf"{_MONEY}\s*{_NUM}", re.I)                          # Rs.500, ₹ 500, rupees 500
+_AMOUNT_AFTER = re.compile(rf"{_NUM}\s*(?:{_MONEY}|/-|bucks)(?![a-z])", re.I)  # 500 rupees, 500 rs, 500/-
+# Plain English without a currency word: "spent 120 on chai", "for 650", "paid me back 250".
+_AMOUNT_BARE = re.compile(
+    r"\b(?:for|of|paid|pay|spent|spend|gave|give|sent|send|got|received|back|transferred|cost|costs|worth|"
+    r"bill|lent|returned|earned|won|collected|refunded|borrowed|deposited|withdrew|withdrawn)\s+(?:me\s+)?(?:back\s+)?(?:(?:my|the|our)\s+[A-Za-z]+\s+)?(?:about\s+|around\s+)?(\d[\d,]*(?:\.\d{1,2})?)\b(?![/-]\d)", re.I)
+# Hinglish: "Kirana wale ko 300 diye" (the payee comes before "ko").
+# "Paid my maid 3000", "gave the plumber ₹500": the payee sits between the verb and the amount.
+_VERB_PAYEE = re.compile(r"\b(?:paid|pay|gave|give|sent|send)\s+(?:my|the|our)\s+([A-Za-z][A-Za-z ]{0,20}?)\s+"
+                         r"(?:rs\.?\s*|₹\s*|inr\s*|rupees?\s*)?\d", re.I)
+_KO_PAYEE = re.compile(r"^\s*([A-Za-z][A-Za-z ]{0,30}?)\s+(?:wale\s+|wala\s+|wali\s+)?ko\b", re.I)
+_ACCOUNT = re.compile(r"\b(?:a/c|ac|acct|account|card)\b\.?\s*(?:no\.?\s*)?[x*]+(\d{3,4})", re.I)
 _DATE = re.compile(
-    r"\b(\d{4}-\d{2}-\d{2}|\d{1,2}[-/][A-Za-z]{3}[-/]\d{2,4}|\d{1,2}[-/]\d{1,2}[-/]\d{2,4}|\d{1,2}[A-Za-z]{3}\d{2,4})\b"
+    r"\b(\d{4}-\d{2}-\d{2}|\d{1,2}[-/][A-Za-z]{3}[-/]\d{2,4}|\d{1,2}[-/]\d{1,2}[-/]\d{2,4}|\d{1,2}[A-Za-z]{3}\d{2,4}"
+    r"|day before yesterday|yesterday|today)\b", re.I
 )
 _VPA = re.compile(r"\b([\w.\-]+@[a-z]+)\b", re.I)
 _PAYEE = re.compile(
-    r"\b(?:at|to|from)\s+([A-Za-z][A-Za-z0-9&.' ]{0,40}?)(?=\s+(?:on|via|for|ref|upi|by)\b|\s*[.(]|\s*$)",
+    r"\b(?:at|to|from|by)\s+([A-Za-z][A-Za-z0-9&.' ]{0,40}?)"
+    r"(?=\s+(?:on|via|for|ref|upi|by|today|yesterday|through|using|in|as)\b|\s*[.,(!]|\s*$)",
     re.I,
 )
-_DEBIT_WORDS = re.compile(r"\b(debited|spent|sent|paid|withdrawn|purchase)\b", re.I)
-_CREDIT_WORDS = re.compile(r"\b(credited|received|deposited)\b", re.I)
+# "Ramesh sent me 300", "Priya paid me back 500": the payer comes first.
+_PAYER = re.compile(r"^\s*([A-Za-z][A-Za-z.' ]{0,30}?)\s+(?:sent|paid|gave|transferred|returned|refunded)\s+me\b",
+                    re.I)
+# Money that came to me, checked first: "sent me", "paid me", "gave me", "transferred to me", "returned".
+_CREDIT_TO_ME = re.compile(
+    r"\b(?:sent|paid|gave|transferred|returned|refunded|credited|deposited)\s+(?:to\s+)?me\b|"
+    r"\b(?:paid|gave)\s+me\s+back\b", re.I)
+# Bank wording plus everyday English and common Hinglish for money going out ...
+_DEBIT_WORDS = re.compile(
+    r"\b(debited|debit|spent|spend|spending|sent|send|paid|pay|paying|withdrawn|withdrew|withdraw|purchase|purchased|"
+    r"bought|buy|gave|give|given|transferred|transfer|lent|lend|donated|donate|ordered|booked|recharged|"
+    r"deducted|charged|tipped|kharcha|kharch|diya|diye|bheja|bheje)\b", re.I)
+# ... and coming in.
+_CREDIT_WORDS = re.compile(
+    r"\b(credited|credit|received|receive|receiving|deposited|deposit|got|get|getting|earned|earn|won|"
+    r"refund|refunded|cashback|reimbursed|reimbursement|returned|repaid|collected|borrowed|salary|income|"
+    r"mila|mile|mili|aaye|aaya)\b", re.I)
 _DATE_FORMATS = ("%d-%b-%y", "%d-%b-%Y", "%d/%b/%y", "%d/%b/%Y", "%Y-%m-%d", "%d/%m/%Y",
                  "%d/%m/%y", "%d-%m-%Y", "%d-%m-%y", "%d%b%y", "%d%b%Y")
 
@@ -25,18 +54,24 @@ _DATE_FORMATS = ("%d-%b-%y", "%d-%b-%Y", "%d/%b/%y", "%d/%b/%Y", "%Y-%m-%d", "%d
 def rules_extract(sms):
     """Rule-based version: regular expressions for amount, account, date and payee."""
     sms = sms or ""
-    amount = _AMOUNT.search(sms)
+    amount = _AMOUNT.search(sms) or _AMOUNT_AFTER.search(sms) or _AMOUNT_BARE.search(sms)
     account = _ACCOUNT.search(sms)
     date = _DATE.search(sms)
     vpa = _VPA.search(sms)
-    payee = None if vpa else _first_real_payee(sms)
-    merchant = vpa.group(1) if vpa else payee
-    if _DEBIT_WORDS.search(sms):
-        txn_type = "debit"
-    elif _CREDIT_WORDS.search(sms):
-        txn_type = "credit"
+    payer = _PAYER.search(sms)
+    ko = _KO_PAYEE.search(sms)
+    if vpa:
+        payee = None
+    elif payer and not _is_pronoun(payer.group(1)):
+        payee = payer.group(1).strip()
+    elif ko and not _is_pronoun(ko.group(1)):
+        payee = ko.group(1).strip()
+    elif _VERB_PAYEE.search(sms):
+        payee = _VERB_PAYEE.search(sms).group(1).strip()
     else:
-        txn_type = "debit"
+        payee = _first_real_payee(sms)
+    merchant = vpa.group(1) if vpa else payee
+    txn_type = txn_type_of(sms)
     found = [amount, account, date, merchant]
     return {
         "amount": float(amount.group(1).replace(",", "")) if amount else None,
@@ -49,17 +84,40 @@ def rules_extract(sms):
     }
 
 
+def txn_type_of(text):
+    """"debit" or "credit" from the wording: bank SMS ("debited", "credited") and plain English
+    ("I paid", "I got", "Ramesh sent me"). Money coming to me is checked first; with no clue, a debit."""
+    if _CREDIT_TO_ME.search(text):
+        return "credit"
+    debit, credit = _DEBIT_WORDS.search(text), _CREDIT_WORDS.search(text)
+    if debit and credit:   # both kinds of word: the one that comes first decides ("debited ...; X credited")
+        return "debit" if debit.start() < credit.start() else "credit"
+    if credit:
+        return "credit"
+    return "debit"
+
+
+def _is_pronoun(word):
+    return word.strip().lower() in ("i", "we", "you", "he", "she", "they", "someone", "somebody")
+
+
 def _first_real_payee(sms):
     for m in _PAYEE.finditer(sms):
-        name = m.group(1).strip(" .")
-        if name and not re.match(r"^(a/?c|ac|acct|account|card|your)\b", name, re.I):
+        name = re.sub(r"^(?:the|a|an|my|our)\s+", "", m.group(1).strip(" ."), flags=re.I)
+        if name and not re.match(r"^(a/?c|ac|acct|account|card|your|my|me|him|her|them|someone|somebody|upi|cash|net ?banking|cheque|neft|imps)\b",
+                                  name, re.I):
             return name
     return None
 
 
-def parse_date(raw):
+def parse_date(raw, today=None):
+    """A date from SMS formats, ISO, or "today" / "yesterday" / "day before yesterday" (India time)."""
     if isinstance(raw, dt.date):
         return raw
+    word = (raw or "").strip().lower()
+    if word in ("", "today", "yesterday", "day before yesterday"):
+        today = today or dt.datetime.now(dt.timezone(dt.timedelta(hours=5, minutes=30))).date()
+        return today - dt.timedelta(days={"": 0, "today": 0, "yesterday": 1, "day before yesterday": 2}[word])
     for fmt in _DATE_FORMATS:
         try:
             return dt.datetime.strptime((raw or "").strip(), fmt).date()

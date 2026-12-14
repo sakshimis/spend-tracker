@@ -11,6 +11,16 @@ export const CATEGORY_COLOR = {
   Entertainment: "#C2417A",
   Health: "#1F9AA0",
   Transfers: "#6B7089",
+  "Rent and Housing": "#A0522D",
+  Education: "#3A6EA5",
+  "Personal Care": "#B5527A",
+  Fitness: "#2F8F6B",
+  "EMI and Loans": "#9A4A3C",
+  Insurance: "#5B6BA8",
+  Investments: "#1F7A4D",
+  "Cash Withdrawal": "#7A6A4F",
+  "Home Services": "#6E7F2E",
+  Income: "#1C8456",
   Other: "#9097AD",
 };
 export const colorFor = (category) => CATEGORY_COLOR[category] || "#9097AD";

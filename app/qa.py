@@ -17,7 +17,7 @@ from app.db import json_default
 from app.money import inr  # noqa: F401  (re-exported for callers)
 from app.weeks import month_bounds
 
-PROMPT_VERSION = "ask-v5"
+PROMPT_VERSION = "ask-v6"
 IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
 MAX_SPAN_DAYS = 731
 MAX_QUESTION_CHARS = 500
@@ -32,6 +32,15 @@ _SYNONYMS = {
     "bill": "Bills and Utilities", "recharge": "Bills and Utilities", "entertainment": "Entertainment",
     "movies": "Entertainment", "subscriptions": "Entertainment", "fuel": "Fuel", "petrol": "Fuel",
     "health": "Health", "medicine": "Health", "medical": "Health", "pharmacy": "Health", "other": "Other",
+    "transfers": "Transfers", "transfer": "Transfers", "people": "Transfers", "friends": "Transfers",
+    "rent": "Rent and Housing", "housing": "Rent and Housing", "maintenance": "Rent and Housing",
+    "education": "Education", "fees": "Education", "school": "Education", "college": "Education",
+    "personal care": "Personal Care", "salon": "Personal Care", "grooming": "Personal Care",
+    "fitness": "Fitness", "gym": "Fitness", "emi": "EMI and Loans", "emis": "EMI and Loans", "loan": "EMI and Loans",
+    "loans": "EMI and Loans", "insurance": "Insurance", "investments": "Investments", "investment": "Investments",
+    "sip": "Investments", "mutual funds": "Investments", "cash": "Cash Withdrawal", "atm": "Cash Withdrawal",
+    "home services": "Home Services", "household help": "Home Services", "maid": "Home Services",
+    "income": "Income", "salary": "Income", "vegetables": "Groceries", "milk": "Groceries",
 }
 
 
@@ -233,7 +242,9 @@ def _spec(name, description, properties=None, required=()):
 
 
 _D = {"type": "string", "description": "Date as YYYY-MM-DD (inclusive)"}
-_CAT = {"type": "string", "description": ("Optional spending category, e.g. Food Delivery, Groceries, Travel. "
+_CAT = {"type": "string", "description": ("Optional spending category, e.g. Food Delivery, Groceries, Travel, Transfers, Rent and Housing, "
+                                          "Education, Personal Care, Fitness, EMI and Loans, Insurance, Investments, "
+                                          "Cash Withdrawal, Home Services, Income (list_categories has them all). "
                                           "If the user just says 'food', pass 'food': it covers Food Delivery and "
                                           "Groceries and the result includes a split. Use 'Food Delivery' only when "
                                           "they mean delivery or eating out.")}

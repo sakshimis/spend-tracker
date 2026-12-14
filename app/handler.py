@@ -152,7 +152,8 @@ def _admin_task(event):
         db = get_db()
         if task == "setup":
             seed_demo.setup(db.conn)
-            return {"ok": True, "result": "tables and reference data ready"}
+            moved = tools.recategorize_others(db)
+            return {"ok": True, "result": {"ready": "tables and reference data", "payees_recategorised": moved}}
         if task == "seed":
             result = seed_demo.seed(db, customers=int(event.get("customers", 60)),
                                     weeks=int(event.get("weeks", 12)), end_week=event.get("end_week"))

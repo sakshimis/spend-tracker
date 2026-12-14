@@ -8,8 +8,10 @@ from app.weeks import week_bounds, previous_week, last_completed_week
 
 def test_reference_data_loaded(db):
     names = {r["name"] for r in db.all("SELECT name FROM categories")}
-    assert {"Food Delivery", "Groceries", "Travel", "Other"} <= names
-    assert db.one("SELECT count(*) AS n FROM merchants")["n"] == 28
+    assert {"Food Delivery", "Groceries", "Travel", "Other", "Transfers", "Rent and Housing", "Education",
+            "Personal Care", "Fitness", "EMI and Loans", "Insurance", "Investments", "Cash Withdrawal",
+            "Home Services", "Income"} <= names
+    assert db.one("SELECT count(*) AS n FROM merchants")["n"] == 77
 
 
 def test_db_returns_plain_python_types(db):

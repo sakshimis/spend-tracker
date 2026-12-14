@@ -27,6 +27,7 @@ def _reset_schema(conn):
 def _conn():
     conn = dbmod.connect(TEST_URL)
     _reset_schema(conn)
+    conn.reference_merchants = conn.run("SELECT max(id) FROM merchants")[0][0]
     yield conn
     conn.close()
 
@@ -35,7 +36,7 @@ def _conn():
 def db(_conn):
     """A Db wrapper on a clean set of tables (reference data kept)."""
     _conn.run("TRUNCATE notes, budgets, transactions, users, llm_cache RESTART IDENTITY CASCADE")
-    _conn.run("DELETE FROM merchants WHERE id > 28")
+    _conn.run(f"DELETE FROM merchants WHERE id > {int(_conn.reference_merchants)}")
     return dbmod.Db(_conn)
 
 

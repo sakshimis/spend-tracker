@@ -6,6 +6,8 @@ const SAMPLES = [
   "Rs.649 spent on ICICI Bank Card XX4410 at ZOMATO on 07/12/2026. Avl Lmt: Rs 1,12,000. Not you? SMS BLOCK 4410 to 9215676766",
   "Dear Customer, INR 2,349.00 has been debited from your HDFC Bank A/c XX7781 on 08-Dec-26 to VPA blinkit@ybl (UPI Ref No 634512987001). Avl Bal INR 18,402.11 -HDFCBK",
   "Your A/c XXXX2217 is credited with Rs 15,000.00 on 05-12-26 by RAHUL SHARMA. Avl Bal Rs 41,560.20 -SBI",
+  "I paid Rs 450 to Sai Kirana Store for vegetables today",
+  "Got 500 rupees from Priya yesterday",
 ];
 const FIELD_NAME = { amount: "Amount", merchant: "Paid to or from", date: "Date", account: "Account" };
 
@@ -66,12 +68,12 @@ export default function AddSms({ user, go }) {
       <div className="page-head">
         <div>
           <h2>Add from an SMS</h2>
-          <p className="muted">Paste a bank or UPI message. The model picks out the details; you check them before saving.</p>
+          <p className="muted">Paste a bank or UPI message, or just type what happened, like “Paid ₹450 to Sai Kirana for vegetables” or “Got 500 from Priya”. The model picks out the details; you check them before saving. No date means today.</p>
         </div>
       </div>
 
       <div className="sms-input">
-        <label className="field">Bank or UPI SMS
+        <label className="field">Bank or UPI SMS, or a line in plain English
           <textarea rows={3} value={sms} onChange={(e) => setSms(e.target.value)}
             placeholder="e.g. Rs.649 spent on ICICI Bank Card XX4410 at ZOMATO on 07/12/2026…" />
         </label>
@@ -80,7 +82,7 @@ export default function AddSms({ user, go }) {
           <span className="small muted">Or try one:</span>
           {SAMPLES.map((s, i) => (
             <button key={i} className="chip" onClick={() => { setSms(s); setRead(null); setFields(null); setSaved(null); }}>
-              {["Card spend", "UPI payment", "Money received"][i]}
+              {["Card spend", "UPI payment", "Money received", "Typed: I paid", "Typed: I got"][i]}
             </button>
           ))}
         </div>

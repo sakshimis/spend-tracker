@@ -66,16 +66,92 @@ def classify_sentiment(text):
 
 # ---------------------------------------------------------------- merchants
 
-_CATEGORY_KEYWORDS = [   # checked in this order
-    ("Health", ("medical", "pharma", "chemist", "clinic", "hospital", "pharmacy", "diagnostic")),
-    ("Fuel", ("petrol", "fuel", "diesel", "pump", "filling")),
-    ("Bills and Utilities", ("electricity", "recharge", "broadband", "gas", "water", "bill", "telecom", "power")),
-    ("Food Delivery", ("restaurant", "cafe", "food", "pizza", "biryani", "dhaba", "kitchen", "bakery", "sweets")),
-    ("Groceries", ("kirana", "grocery", "supermarket", "mart", "provision", "dairy", "vegetable")),
-    ("Travel", ("cab", "taxi", "travels", "rail", "airline", "airways", "metro", "bus", "tours")),
-    ("Entertainment", ("cinema", "movie", "pvr", "inox", "games", "theatre")),
-    ("Shopping", ("fashion", "retail", "mall", "garments", "electronics", "footwear")),
+_CATEGORY_KEYWORDS = [   # checked in this order; the first category with a matching word wins
+    ("Cash Withdrawal", ("atm", "cash withdrawal", "cash wdl", "nfs")),
+    ("Income", ("salary", "payroll", "stipend", "wages", "bonus", "interest credit")),
+    ("EMI and Loans", ("emi", "loan", "finance ltd", "financial services", "capital", "credit card payment", "nach")),
+    ("Insurance", ("insurance", "lic", "policy", "premium", "assurance")),
+    ("Investments", ("mutual fund", "sip", "zerodha", "groww", "upstox", "stocks", "demat", "nps", "ppf")),
+    ("Rent and Housing", ("rent", "landlord", "society", "maintenance", "pg", "hostel", "apartment", "flat no")),
+    ("Education", ("school", "college", "university", "tuition", "coaching", "academy", "classes", "fees",
+                   "course", "institute", "exam")),
+    ("Health", ("medical", "pharma", "chemist", "clinic", "hospital", "pharmacy", "diagnostic", "lab",
+                "dental", "doctor", "medicos", "medicals")),
+    ("Groceries", ("kirana", "grocery", "groceries", "supermarket", "mart", "provision", "dairy", "vegetable",
+                   "vegetables", "veggies", "fruits", "fruit", "milk", "general store", "departmental", "fresh", "meat",
+                   "chicken", "fish", "eggs", "bread", "atta", "ration")),
+    ("Food Delivery", ("restaurant", "cafe", "food", "foods", "pizza", "biryani", "dhaba", "kitchen", "bakery", "sweets",
+                       "tea", "chai", "coffee", "juice", "cold drink", "drinks", "snacks", "canteen", "mess",
+                       "tiffin", "burger", "momos", "hotel", "lassi", "ice cream", "chaat")),
+    ("Fitness", ("gym", "gyms", "fitness", "yoga", "cult", "sports club")),
+    ("Personal Care", ("salon", "parlour", "parlor", "spa", "barber", "beauty", "grooming", "haircut")),
+    ("Home Services", ("electrician", "plumber", "laundry", "dry clean", "maid", "carpenter", "pest", "repair",
+                       "urban company")),
+    ("Fuel", ("petrol", "fuel", "diesel", "pump", "filling", "cng")),
+    ("Bills and Utilities", ("electricity", "recharge", "broadband", "gas", "water", "bill", "telecom", "power",
+                             "bills", "postpaid", "prepaid", "dth", "wifi", "fibernet", "cylinder", "lpg")),
+    ("Travel", ("cab", "cabs", "taxi", "travels", "rail", "airline", "airways", "metro", "bus", "tours", "auto",
+                "rickshaw", "parking", "toll", "fastag", "flight", "train", "uber", "ola", "rapido")),
+    ("Entertainment", ("cinema", "movie", "pvr", "inox", "games", "theatre", "concert", "event", "subscription",
+                       "ott", "music")),
+    ("Shopping", ("fashion", "retail", "mall", "garments", "electronics", "footwear", "clothing", "store",
+                  "shop", "boutique", "stationery", "gift", "toys", "furniture")),
 ]
+
+# Masked or phone-number UPI ids (*0429@okicici, 9876543210@ybl) and common first names are payments to
+# people: "Transfers" rather than "Other".
+_MASKED_OR_PHONE_VPA = re.compile(r"^(\*[\w.\-]*|\d{10})(@[\w.]+)?$")
+_FIRST_NAMES = frozenset("""
+aarav aditi aditya ajay akash amit amita anand anil anita anjali ankit anupam arjun arun asha ashok bhavna
+bikash chandan deepa deepak dinesh divya gaurav geeta gopal hari harish hemant jyoti kamal karan kavita kiran
+krishna kumar lakshmi lalit madhu mahesh manish manju manoj meena mohan mukesh nandini naresh neha nikhil
+nisha pankaj pooja prakash pramod prasad pratik prem priya rahul raj rajesh raju rakesh ram ramesh rani ravi
+rekha ritu rohit sachin sagar sandeep sanjay santosh sarita satish seema shalini shankar sharad shivam shweta
+sneha sonia subhash suman sunil sunita suresh swati tarun usha vijay vikas vinod vishal yogesh mr mrs ms smt shri
+""".split())
+
+
+def _has_word(text, word):
+    """Short keywords must be whole words ("emi" is not in "premium"); longer ones may sit inside a name."""
+    word = word.strip()
+    if len(word) <= 4:
+        return re.search(rf"\b{re.escape(word)}\b", text) is not None
+    return word in text
+
+
+def _looks_like_person(name):
+    words = [w for w in re.split(r"[\s.]+", name.strip().lower()) if w]
+    return 1 <= len(words) <= 4 and all(w.isalpha() for w in words) and words[0] in _FIRST_NAMES
+
+
+def category_for_name(raw):
+    """Category for a new payee by keyword, or a person-to-person transfer; ("Other", "default") if unknown."""
+    raw = (raw or "").strip()
+    name = raw.split("@")[0] if "@" in raw else raw
+    lowered = name.lower()
+    for cat, words in _CATEGORY_KEYWORDS:
+        if any(_has_word(lowered, w) for w in words):
+            return cat, "rule"
+    if _MASKED_OR_PHONE_VPA.match(raw) or _looks_like_person(name):
+        return "Transfers", "rule"
+    return "Other", "default"
+
+
+def recategorize_others(db):
+    """Re-run the category rules on payees still filed under Other (for example after new categories)."""
+    moved = []
+    for m in db.all("SELECT m.id, m.name, m.upi_vpa FROM merchants m JOIN categories c ON c.id = m.category_id "
+                    "WHERE c.name = 'Other'"):
+        cat, _ = category_for_name(m["upi_vpa"] or m["name"])
+        if cat == "Other":
+            cat, _ = category_for_name(m["name"])
+        if cat != "Other":
+            db.run("UPDATE merchants SET category_id = (SELECT id FROM categories WHERE name = :c) WHERE id = :i",
+                   c=cat, i=m["id"])
+            moved.append({"merchant": m["name"], "category": cat})
+    return moved
+
+
 
 
 def categorize_merchant(db, merchant):
@@ -93,12 +169,7 @@ def categorize_merchant(db, merchant):
 
     name = raw.split("@")[0] if "@" in raw else raw
     vpa = raw if "@" in raw else None
-    lowered = name.lower()
-    category, source = "Other", "default"
-    for cat, words in _CATEGORY_KEYWORDS:
-        if any(w in lowered for w in words):
-            category, source = cat, "rule"
-            break
+    category, source = category_for_name(raw)
     display = name if not name.isupper() else name.title()
     db.run(
         "INSERT INTO merchants (name, upi_vpa, category_id) "

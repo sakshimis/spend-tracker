@@ -2,7 +2,9 @@
 
 INSERT INTO categories (name) VALUES
   ('Food Delivery'), ('Groceries'), ('Travel'), ('Shopping'),
-  ('Bills and Utilities'), ('Entertainment'), ('Fuel'), ('Health'), ('Other')
+  ('Bills and Utilities'), ('Entertainment'), ('Fuel'), ('Health'), ('Other'),
+  ('Transfers'), ('Rent and Housing'), ('Education'), ('Personal Care'), ('Fitness'), ('EMI and Loans'),
+  ('Insurance'), ('Investments'), ('Cash Withdrawal'), ('Home Services'), ('Income')
 ON CONFLICT (name) DO NOTHING;
 
 INSERT INTO merchants (name, upi_vpa, category_id)
@@ -35,7 +37,56 @@ FROM (VALUES
   ('HP Petrol',       'hppay@icici',       'Fuel'),
   ('Apollo Pharmacy', 'apollo@ybl',        'Health'),
   ('1mg',             'onemg@axisbank',    'Health'),
-  ('PharmEasy',       'pharmeasy@ybl',     'Health')
+  ('PharmEasy',       'pharmeasy@ybl',     'Health'),
+  ('Netmeds',         'netmeds@icici',     'Health'),
+  ('Practo',          'practo@ybl',        'Health'),
+  ('Swiggy Instamart','instamart@ybl',     'Groceries'),
+  ('JioMart',         'jiomart@sbi',       'Groceries'),
+  ('Reliance Fresh',  'reliancefresh@ybl', 'Groceries'),
+  ('More Supermarket','more@icici',        'Groceries'),
+  ('Spencers',        'spencers@hdfcbank', 'Groceries'),
+  ('Country Delight', 'countrydelight@ybl','Groceries'),
+  ('Licious',         'licious@icici',     'Groceries'),
+  ('Starbucks',       'starbucks@hdfcbank','Food Delivery'),
+  ('McDonalds',       'mcdonalds@icici',   'Food Delivery'),
+  ('KFC',             'kfc@ybl',           'Food Delivery'),
+  ('Haldirams',       'haldirams@sbi',     'Food Delivery'),
+  ('Chaayos',         'chaayos@ybl',       'Food Delivery'),
+  ('Meesho',          'meesho@icici',      'Shopping'),
+  ('Ajio',            'ajio@ybl',          'Shopping'),
+  ('Croma',           'croma@hdfcbank',    'Shopping'),
+  ('Decathlon',       'decathlon@icici',   'Shopping'),
+  ('Lenskart',        'lenskart@ybl',      'Shopping'),
+  ('Vi',              'vi@icici',          'Bills and Utilities'),
+  ('BSNL',            'bsnl@sbi',          'Bills and Utilities'),
+  ('Tata Play',       'tataplay@hdfcbank', 'Bills and Utilities'),
+  ('ACT Fibernet',    'actfibernet@icici', 'Bills and Utilities'),
+  ('Indane Gas',      'indane@sbi',        'Bills and Utilities'),
+  ('Bharat Gas',      'bharatgas@ybl',     'Bills and Utilities'),
+  ('FASTag',          'fastag@icici',      'Travel'),
+  ('Namma Yatri',     'nammayatri@ybl',    'Travel'),
+  ('redBus',          'redbus@icici',      'Travel'),
+  ('MakeMyTrip',      'makemytrip@hdfcbank','Travel'),
+  ('BPCL',            'bpcl@sbi',          'Fuel'),
+  ('Shell',           'shell@icici',       'Fuel'),
+  ('JioHotstar',      'hotstar@ybl',       'Entertainment'),
+  ('Prime Video',     'primevideo@apl',    'Entertainment'),
+  ('YouTube Premium', 'youtube@okicici',   'Entertainment'),
+  ('NoBroker',        'nobroker@ybl',      'Rent and Housing'),
+  ('MyGate',          'mygate@icici',      'Rent and Housing'),
+  ('BYJUS',           'byjus@hdfcbank',    'Education'),
+  ('Unacademy',       'unacademy@ybl',     'Education'),
+  ('Udemy',           'udemy@icici',       'Education'),
+  ('Coursera',        'coursera@icici',    'Education'),
+  ('Urban Company',   'urbancompany@ybl',  'Home Services'),
+  ('Naturals Salon',  'naturals@ybl',      'Personal Care'),
+  ('Cult.fit',        'cultfit@icici',     'Fitness'),
+  ('LIC',             'lic@sbi',           'Insurance'),
+  ('Policybazaar',    'policybazaar@icici','Insurance'),
+  ('Zerodha',         'zerodha@hdfcbank',  'Investments'),
+  ('Groww',           'groww@axisbank',    'Investments'),
+  ('Upstox',          'upstox@icici',      'Investments'),
+  ('Bajaj Finance',   'bajajfinance@icici','EMI and Loans')
 ) AS m(name, vpa, cat)
 JOIN categories c ON c.name = m.cat
 ON CONFLICT (lower(name)) DO NOTHING;
