@@ -26,6 +26,21 @@ SHOPS = ["Swiggy", "Zomato", "Dominos", "Blinkit", "Zepto", "BigBasket", "DMart"
 PEOPLE = ["Rahul Sharma", "Priya Verma", "Amit Kumar", "Sneha Patel", "Vikram Singh", "Anjali Gupta", "Rohan Mehta",
           "Kavya Nair", "Arjun Reddy", "Pooja Iyer", "Sanjay Yadav", "Neha Joshi", "RAMESH K", "SURESH BABU",
           "Mohammed Irfan", "Fatima Shaikh", "Harpreet Kaur", "Deepak Chauhan"]
+FIRST = ["Ramesh", "Sunita", "Bikash", "Lipika", "Debasis", "Mamata", "Prakash", "Swati", "Kiran", "Manoj", "Rekha",
+         "Santosh", "Bhagyashree", "Chandan", "Ganesh", "Jyotsna", "Pradeep", "Sarojini", "Tapan", "Usha", "Venkatesh",
+         "Lakshmi", "Murugan", "Senthil", "Anitha", "Subrata", "Moumita", "Rajib", "Farhan", "Nasreen", "Gurpreet",
+         "Balwinder", "Hemant", "Kamala", "Nilesh", "Ashwini", "Sudhir", "Pratima", "Ajay", "Bharati"]
+LAST = ["Mohanty", "Behera", "Nayak", "Sahoo", "Mishra", "Panda", "Das", "Rout", "Swain", "Pradhan", "Jena", "Biswal",
+        "Chatterjee", "Banerjee", "Ghosh", "Pillai", "Menon", "Krishnan", "Subramanian", "Naidu", "Rao", "Patil",
+        "Deshmukh", "Kulkarni", "Jadhav", "Sandhu", "Gill", "Khan", "Ansari", "Qureshi", "Tiwari", "Pandey", "Dubey",
+        "Agarwal", "Bansal", "Saxena", "Thakur", "Rawat", "Negi", "Bora"]
+BIZ_HEAD = ["Sri", "New", "Maa", "Jai", "Shree", "Royal", "City", "Om", "Laxmi", "Ganesh", "Sai", "Durga", "Annapurna",
+            "Krishna", "Bharat", "Super", "Fresh", "Golden"]
+BIZ_TAIL = ["Traders", "Medical Hall", "Kirana", "Sweets", "Hotel", "Enterprises", "Fuel Station", "Tiffin Centre",
+            "Mobile Shop", "Stores", "Bakery", "Pharmacy", "Fruits", "Dhaba", "Electricals", "Tea Stall", "Garments",
+            "Restaurant", "Agencies", "Supermarket"]
+BILLERS = ["BAJAJ FINANCE LTD", "HDB FINANCIAL SERVICES", "TATA CAPITAL", "LIC OF INDIA", "ICICI PRUDENTIAL",
+           "AXIS MUTUAL FUND", "SBI CARDS", "HDFC LIFE", "MUTHOOT FINANCE", "ADITYA BIRLA CAPITAL"]
 HANDLES = ["ybl", "okaxis", "okhdfcbank", "oksbi", "okicici", "paytm", "apl", "ibl", "axl", "upi", "hdfcbank", "icici"]
 ATMS = ["ATM HDFC0001234", "ICICI ATM ANDHERI", "SBI ATM KORAMANGALA", "ATM S1AW0456", "AXIS ATM SECTOR 18"]
 MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
@@ -42,6 +57,11 @@ DEBIT = [
     "{AMOUNT} paid to {MERCHANT} via UPI from {bank} a/c {ACCOUNT}. Ref {ref}. Not you? Call {phone}",
     "Alert: You have spent {AMOUNT} on your {bank} Debit Card {ACCOUNT} at {MERCHANT} on {DATE} {time}.",
     "A/c {ACCOUNT} debited by {AMOUNT} on {DATE} trf to {MERCHANT} Refno {ref}. If not u? call {phone}-{short}",
+    # added after the real-SMS test: payee just before "credited", payee masked, no-date auto-debits, card UPI txns
+    "{bank} Acct {ACCOUNT} debited for {AMOUNT} on {DATE}; {MERCHANT} credited. UPI:{ref}. Call {phone} for dispute. SMS BLOCK {last4} to {phone}.",
+    "{bank} Acct {ACCOUNT} debited for {AMOUNT} on {DATE}; {MERCHANT} credited. UPI:{ref}.",
+    "PAYMENT ALERT! \n{AMOUNT} deducted from {bank} A/C No {ACCOUNT} towards {MERCHANT} UMRN: {umrn}",
+    "Txn {AMOUNT}\nOn {bank} Card {ACCOUNT}\nAt {MERCHANT} \nby UPI {ref}\nOn {DATE}\nNot You?\nCall {phone}/SMS BLOCK CC {last4} to {phone}",
 ]
 CREDIT = [
     "Dear Customer, your A/c {ACCOUNT} has been credited with {AMOUNT} on {DATE} by {MERCHANT}. Avl Bal: {bal}",
@@ -50,6 +70,8 @@ CREDIT = [
     "IMPS: Your a/c {ACCOUNT} credited by {AMOUNT} on {DATE} by a/c linked to {MERCHANT}. Ref {ref}",
     "{short}: A/c {ACCOUNT} Credited INR with {AMOUNT} on {DATE} {time} by {MERCHANT}. Avl bal {bal}",
     "Money received! {AMOUNT} from {MERCHANT} credited to {bank} a/c {ACCOUNT}. UPI Ref {ref}",
+    "Dear Customer, Acct {ACCOUNT} is credited with {AMOUNT} on {DATE} from {MERCHANT}. UPI:{ref}-{bank}.",
+    "Credit Alert!\n{AMOUNT} credited to {bank} A/c {ACCOUNT} on {DATE} from VPA {MERCHANT} (UPI {ref})",
 ]
 # Formats kept out of training so the test set includes layouts the model has never seen.
 TEST_ONLY = {("debit", 8), ("debit", 9), ("credit", 5)}
@@ -90,12 +112,63 @@ def _date(rng):
         f"{d:02d}-{m:02d}-{y % 100:02d}", f"{d:02d}/{m:02d}/{y}", f"{d:02d}-{mon}-{y % 100:02d}",
         f"{d:02d}{mon}{y % 100:02d}", f"{y}-{m:02d}-{d:02d}", f"{d:02d}-{mon.upper()}-{y}",
         f"{d:02d}.{m:02d}.{y % 100:02d}", f"{d} {mon} {y}", f"{d:02d}/{m:02d}/{y % 100:02d}",
+        f"{d:02d}-{m:02d}",
     ])
+
+
+def _merchant_kind(template):
+    if "withdrawn" in template:
+        return "atm"
+    if "UMRN" in template:
+        return "biller"
+    if "Credit Alert!" in template or "by UPI {ref}" in template:
+        return "masked"
+    if "{MERCHANT} credited. UPI" in template or "from {MERCHANT}. UPI:" in template:
+        return "name"
+    return "any"
+
+
+def _person(rng):
+    name = f"{rng.choice(FIRST)} {rng.choice(LAST)}"
+    r = rng.random()
+    if r < 0.15:
+        name = f"{rng.choice(FIRST)[0]} {name}"                      # an initial first: "P Ramesh Mohanty"
+    elif r < 0.25:
+        name = f"{rng.choice(['Mr', 'Mrs', 'Ms'])} {name}"
+    elif r < 0.35:
+        name = f"{rng.choice(FIRST)} {rng.choice(['Kumar', 'Chandra', 'Prasad', 'Ranjan'])} {rng.choice(LAST)}"
+    return name
+
+
+def _business(rng):
+    return f"{rng.choice(BIZ_HEAD)} {rng.choice(BIZ_TAIL)}" if rng.random() < 0.7 else rng.choice(SHOPS)
+
+
+def _bank_name(rng):
+    """A payee as a bank prints it: often upper case and cut to 15 characters ("LAXMI PRIYA BAR")."""
+    who = _person(rng) if rng.random() < 0.65 else _business(rng)
+    if rng.random() < 0.5:
+        who = who.upper()
+    if rng.random() < 0.4 and len(who) > 15:
+        who = who[:15].rstrip()
+    return who
+
+
+def _masked_vpa(rng):
+    who = rng.choice([f"{rng.randint(0, 9999):04d}", f"{rng.randint(10, 99)}-{rng.randint(1, 9)}",
+                      re.sub(r"[^a-z0-9]", "", rng.choice(FIRST + LAST).lower())[-4:], f"{rng.randint(100, 999)}"])
+    return f"*{who}@{rng.choice(HANDLES)}"
 
 
 def _merchant(rng, kind):
     if kind == "atm":
         return rng.choice(ATMS)
+    if kind == "name":
+        return _bank_name(rng)
+    if kind == "masked":
+        return _masked_vpa(rng) if rng.random() < 0.8 else f"{re.sub(r'[^a-z0-9]', '', _person(rng).lower())[:10]}@{rng.choice(HANDLES)}"
+    if kind == "biller":
+        return rng.choice(BILLERS)
     who = rng.choice(SHOPS + PEOPLE)
     if rng.random() < 0.5:
         base = re.sub(r"[^a-z0-9]", "", who.lower())[:12] or "pay"
@@ -136,7 +209,8 @@ def template_sms(n, seed=0, split="train"):
         bank, short = rng.choice(BANKS)
         acct = _account(rng)
         values = {"AMOUNT": _amount(rng), "ACCOUNT": acct, "DATE": _date(rng),
-                  "MERCHANT": _merchant(rng, "atm" if "withdrawn" in template else "any"),
+                  "MERCHANT": _merchant(rng, _merchant_kind(template)),
+                  "umrn": f"{short[:4]}{rng.randint(10 ** 15, 10 ** 16 - 1)}",
                   "bank": bank, "short": short, "ref": rng.randint(10 ** 11, 10 ** 12 - 1),
                   "bal": _amount(rng), "time": f"{rng.randint(0, 23):02d}:{rng.randint(0, 59):02d}",
                   "phone": rng.choice(["18002586161", "1800-425-3800", "18001035577", "022-61606161"]),

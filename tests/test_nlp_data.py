@@ -143,3 +143,18 @@ def test_groq_gives_up_on_bad_requests():
     g = groq_client.Groq("k", session=FakeSession([FakeResponse(400, {"error": "bad"})]), sleep=lambda s: None)
     with pytest.raises(RuntimeError):
         g.json("x")
+
+
+def test_new_layouts_have_exact_labels():
+    """Layouts added after the real-SMS test: payee before "credited", masked VPAs, no-date auto-debits."""
+    rows = sms_data.template_sms(3000, seed=3)
+    seen = set()
+    for r in rows:
+        f = sms_data.fields_from_spans(r["text"], r["spans"])
+        if r["format"] in ("debit-10", "debit-11", "debit-12", "debit-13", "credit-6", "credit-7"):
+            seen.add(r["format"])
+            assert f["merchant"] and f["amount"] and f["account"]
+            assert r["text"].count(f["merchant"]) >= 1
+        if r["format"] == "debit-12":
+            assert f["date"] is None
+    assert seen == {"debit-10", "debit-11", "debit-12", "debit-13", "credit-6", "credit-7"}
