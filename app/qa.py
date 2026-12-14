@@ -107,7 +107,7 @@ class CustomerTools:
         return " AND ".join(sql), params
 
     _FROM = (" FROM transactions t LEFT JOIN merchants m ON m.id = t.merchant_id "
-             "LEFT JOIN categories c ON c.id = m.category_id ")
+             "LEFT JOIN categories c ON c.id = coalesce(t.category_id, m.category_id) ")
 
     def spend_total(self, start_date, end_date, category=None, merchant=None, txn_type="debit"):
         if txn_type not in ("debit", "credit"):
@@ -221,8 +221,8 @@ class CustomerTools:
         start, end = month_bounds(month)
         rows = self.db.all(
             "SELECT c.name AS category, b.monthly_limit AS budget, coalesce(("
-            " SELECT sum(t.amount) FROM transactions t JOIN merchants m ON m.id = t.merchant_id"
-            " WHERE t.user_id = b.user_id AND m.category_id = b.category_id AND t.txn_type = 'debit'"
+            " SELECT sum(t.amount) FROM transactions t LEFT JOIN merchants m ON m.id = t.merchant_id"
+            " WHERE t.user_id = b.user_id AND coalesce(t.category_id, m.category_id) = b.category_id AND t.txn_type = 'debit'"
             " AND t.txn_date >= :s AND t.txn_date < :e), 0) AS spent "
             "FROM budgets b JOIN categories c ON c.id = b.category_id WHERE b.user_id = :u ORDER BY c.name",
             u=self.user_id, s=start, e=end)

@@ -74,3 +74,6 @@ CREATE TABLE IF NOT EXISTS app_secrets (
   name   TEXT PRIMARY KEY,
   value  TEXT NOT NULL
 );
+
+-- A customer can file one transaction under a different category from its payee's (Add SMS dropdown).
+ALTER TABLE transactions ADD COLUMN IF NOT EXISTS category_id INT REFERENCES categories(id);

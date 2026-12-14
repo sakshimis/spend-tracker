@@ -42,7 +42,7 @@ p { margin: 0; }
 .ok { color: var(--credit); }
 
 /* ---------------------------------------------------------------- shell */
-.layout { display: grid; grid-template-columns: 232px 1fr; min-height: 100vh; }
+.layout { display: grid; grid-template-columns: 232px minmax(0, 1fr); min-height: 100vh; }
 .rail { background: var(--ink); color: #e6e9f5; padding: 24px 16px; display: flex; flex-direction: column; gap: 28px;
   position: sticky; top: 0; height: 100vh; }
 .brand { display: flex; align-items: center; gap: 10px; font-family: var(--display); font-size: 19px; font-weight: 650; color: #fff; padding: 0 8px; }
@@ -64,7 +64,7 @@ p { margin: 0; }
 .page-head p { margin-top: 6px; }
 
 @media (max-width: 760px) {
-  .layout { grid-template-columns: 1fr; }
+  .layout { grid-template-columns: minmax(0, 1fr); }
   .rail { position: fixed; bottom: 0; top: auto; left: 0; right: 0; height: auto; padding: 6px; flex-direction: row; z-index: 5; }
   .brand, .who { display: none; }
   .rail nav { flex-direction: row; justify-content: space-around; width: 100%; }
@@ -166,7 +166,7 @@ textarea { resize: vertical; }
 
 /* ---------------------------------------------------------------- add SMS: the marked-up message */
 .sms-input { display: grid; gap: 10px; }
-.reading { margin-top: 30px; display: grid; gap: 22px; }
+.reading { margin-top: 30px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; }
 .message { background: var(--surface); border: 1px solid var(--line); border-radius: 4px 20px 20px 20px; padding: 18px 20px 16px; max-width: 640px;
   font-size: 17px; line-height: 2.05; box-shadow: 0 1px 0 var(--line); }
 .message .from { font-size: 12px; color: var(--muted); line-height: 1.2; margin-bottom: 6px; }
@@ -191,8 +191,8 @@ textarea { resize: vertical; }
 .confidence .track { display: block; width: 90px; height: 6px; border-radius: 999px; background: var(--line); overflow: hidden; }
 .confidence .fill { display: block; height: 100%; background: var(--credit); }
 .confidence.low .fill { background: var(--marigold); }
-.form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 14px; max-width: 640px; }
-.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 20px; max-width: 640px; display: grid; gap: 16px; }
+.form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(190px, 100%), 1fr)); gap: 14px; max-width: 640px; }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 20px; max-width: 640px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .warnline { background: var(--marigold-soft); color: #7a4f00; border-radius: 10px; padding: 10px 12px; font-size: 14px; }
 .saved-line { font-size: 16px; }
 .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
@@ -234,3 +234,8 @@ td.num, th.num { text-align: right; }
 .trace li { padding-left: 2px; }
 .trace li.failed { color: var(--crimson); }
 .trace li.failed .small { color: var(--crimson); }
+
+/* never let a long word, select option or message push the page wider than a phone screen */
+.content { min-width: 0; }
+.field select, .field input, .field textarea { max-width: 100%; min-width: 0; }
+.message { overflow-wrap: anywhere; }

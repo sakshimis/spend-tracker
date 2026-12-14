@@ -221,6 +221,9 @@ def lambda_handler(event, context):
                 fields.update(tools.categorize_merchant(db, fields["merchant"]))
             return _reply(200, fields)
 
+        if method == "GET" and path == "/categories":
+            return _reply(200, {"categories": tools.list_categories(db)})
+
         if method == "POST" and path == "/transactions":
             _require(user, "customer", "admin")
             data = _body(event)

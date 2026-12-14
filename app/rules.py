@@ -18,6 +18,9 @@ _AMOUNT_BARE = re.compile(
 # "Paid my maid 3000", "gave the plumber ₹500": the payee sits between the verb and the amount.
 _VERB_PAYEE = re.compile(r"\b(?:paid|pay|gave|give|sent|send)\s+(?:my|the|our)\s+([A-Za-z][A-Za-z ]{0,20}?)\s+"
                          r"(?:rs\.?\s*|₹\s*|inr\s*|rupees?\s*)?\d", re.I)
+# "Spent rs 54500 on personal insurance": with no "to/at/from", what it was spent on.
+_ON_WHAT = re.compile(r"\b(?:spent|spend|paid|pay|debited)\b.*?\bon\s+([A-Za-z][A-Za-z&' ]{1,40}?)"
+                      r"(?=\s+(?:at|to|for|via|today|yesterday|from|using|through|on)\b|\s*[.,(!]|\s*$)", re.I)
 _KO_PAYEE = re.compile(r"^\s*([A-Za-z][A-Za-z ]{0,30}?)\s+(?:wale\s+|wala\s+|wali\s+)?ko\b", re.I)
 _ACCOUNT = re.compile(r"\b(?:a/c|ac|acct|account|card)\b\.?\s*(?:no\.?\s*)?[x*]+(\d{3,4})", re.I)
 # Plain English: "to my account number 50067677899", "account no 1234": keep the last 4 digits only.
@@ -72,6 +75,8 @@ def rules_extract(sms):
         payee = _VERB_PAYEE.search(sms).group(1).strip()
     else:
         payee = _first_real_payee(sms)
+        if payee is None and _ON_WHAT.search(sms):
+            payee = _ON_WHAT.search(sms).group(1).strip()
     merchant = vpa.group(1) if vpa else payee
     txn_type = txn_type_of(sms)
     found = [amount, account, date, merchant]

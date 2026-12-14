@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api, inr } from "../api";
 import { MOOD, locateFields, splitByFields } from "../ui";
 
@@ -32,6 +32,11 @@ export default function AddSms({ user, go }) {
   const [noteResult, setNoteResult] = useState(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [categories, setCategories] = useState([]);
+
+  useEffect(() => {
+    api(user, "GET", "/categories").then((r) => setCategories(r.categories || [])).catch(() => setCategories([]));
+  }, [user]);
 
   async function run(fn) {
     setError("");
@@ -115,7 +120,7 @@ export default function AddSms({ user, go }) {
               <div className="form-grid">
                 <label className="field">Amount (₹)<input type="number" step="0.01" value={fields.amount ?? ""} onChange={set("amount")} /></label>
                 <label className="field">Paid to or from<input value={fields.merchant ?? ""} onChange={set("merchant")} /></label>
-                <label className="field">Date<input value={fields.date ?? ""} onChange={set("date")} placeholder="07/12/2026" /></label>
+                <label className="field">Date<input value={fields.date ?? ""} onChange={set("date")} placeholder="Today if left empty" /></label>
                 <label className="field">Account (last 4)<input value={fields.account_last4 ?? ""} onChange={set("account_last4")} maxLength={4} /></label>
                 <label className="field">Type
                   <select value={fields.txn_type} onChange={set("txn_type")}>
@@ -123,7 +128,13 @@ export default function AddSms({ user, go }) {
                     <option value="credit">Money received</option>
                   </select>
                 </label>
-                <label className="field">Category<input value={fields.category ?? "Set when saved"} disabled /></label>
+                <label className="field">Category
+                  <select value={fields.category ?? ""} onChange={set("category")}>
+                    {!fields.category && <option value="">Choose, or leave for the app to decide</option>}
+                    {categories.map((c) => <option key={c} value={c}>{c}</option>)}
+                    {fields.category && !categories.includes(fields.category) && <option value={fields.category}>{fields.category}</option>}
+                  </select>
+                </label>
               </div>
               <div className="row">
                 <button className="btn" onClick={() => save(false)} disabled={busy}>{busy ? "Saving…" : "Save to passbook"}</button>

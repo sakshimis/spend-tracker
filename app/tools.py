@@ -198,10 +198,19 @@ def save_transaction(db, user_id, fields, confidence):
     if txn_type not in ("debit", "credit"):
         raise ValueError("txn_type must be debit or credit")
     last4 = fields.get("account_last4")
-    if last4 is not None and not re.fullmatch(r"\d{4}", str(last4)):
-        raise ValueError("account_last4 must be 4 digits")
+    if last4 in ("", None):
+        last4 = None
+    elif not re.fullmatch(r"\d{3,4}", str(last4)):
+        raise ValueError("account_last4 must be the last 3 or 4 digits")
     merchant = categorize_merchant(db, fields["merchant"]) if fields.get("merchant") else None
     merchant_id = merchant["merchant_id"] if merchant else None
+    category, category_id = (merchant["category"] if merchant else None), None
+    chosen = (fields.get("category") or "").strip()
+    if chosen and chosen != category:   # the customer picked another category in the dropdown
+        row = db.one("SELECT id, name FROM categories WHERE lower(name) = lower(:c)", c=chosen)
+        if not row:
+            raise ValueError(f"unknown category {chosen!r}")
+        category, category_id = row["name"], row["id"]
     if not fields.get("allow_duplicate"):
         dup = db.one(
             "SELECT id FROM transactions WHERE user_id = :u AND amount = :a AND txn_date = :d AND txn_type = :t "
@@ -214,11 +223,15 @@ def save_transaction(db, user_id, fields, confidence):
     status = "confirmed" if conf >= REVIEW_THRESHOLD else "needs_review"
     row = db.one(
         "INSERT INTO transactions (user_id, amount, txn_type, merchant_id, txn_date, account_last4, "
-        "ner_confidence, status) VALUES (:u, :a, :t, :m, :d, :l, :c, :s) RETURNING id",
+        "ner_confidence, status, category_id) VALUES (:u, :a, :t, :m, :d, :l, :c, :s, :k) RETURNING id",
         u=user_id, a=float(amount), t=txn_type, m=merchant_id,
-        d=txn_date, l=last4, c=conf, s=status,
+        d=txn_date, l=last4, c=conf, s=status, k=category_id,
     )
-    return {"id": row["id"], "status": status, "category": merchant["category"] if merchant else None}
+    return {"id": row["id"], "status": status, "category": category or "Other"}
+
+
+def list_categories(db):
+    return [r["name"] for r in db.all("SELECT name FROM categories ORDER BY name = 'Other', name")]
 
 
 def add_note(db, user_id, transaction_id, text, classifier=None):
@@ -251,7 +264,7 @@ def customer_dashboard(db, user_id, month):
                max(b.monthly_limit) AS budget
         FROM transactions t
         LEFT JOIN merchants m ON m.id = t.merchant_id
-        LEFT JOIN categories c ON c.id = m.category_id
+        LEFT JOIN categories c ON c.id = coalesce(t.category_id, m.category_id)
         LEFT JOIN budgets b ON b.user_id = t.user_id AND b.category_id = c.id
         WHERE t.user_id = :u AND t.txn_type = 'debit' AND t.txn_date >= :s AND t.txn_date < :e
         GROUP BY coalesce(c.name, 'Other')
@@ -282,7 +295,7 @@ def customer_transactions(db, user_id, month):
                coalesce(c.name, 'Other') AS category, n.text AS note, n.sentiment, n.impulse_or_regret
         FROM transactions t
         LEFT JOIN merchants m ON m.id = t.merchant_id
-        LEFT JOIN categories c ON c.id = m.category_id
+        LEFT JOIN categories c ON c.id = coalesce(t.category_id, m.category_id)
         LEFT JOIN LATERAL (SELECT text, sentiment, impulse_or_regret FROM notes
                            WHERE transaction_id = t.id ORDER BY id DESC LIMIT 1) n ON true
         WHERE t.user_id = :u AND t.txn_date >= :s AND t.txn_date < :e
@@ -302,8 +315,8 @@ _WEEK_SPEND_SQL = """
            count(DISTINCT t.user_id) AS users
     FROM transactions t
     JOIN users u ON u.id = t.user_id AND u.role = 'customer'
-    JOIN merchants m ON m.id = t.merchant_id
-    JOIN categories c ON c.id = m.category_id
+    LEFT JOIN merchants m ON m.id = t.merchant_id
+    JOIN categories c ON c.id = coalesce(t.category_id, m.category_id)
     WHERE t.txn_type = 'debit' AND t.status = 'confirmed' AND t.txn_date >= :s AND t.txn_date < :e
     GROUP BY c.name
 """
@@ -343,8 +356,8 @@ def sentiment_trends(db, week, min_group=MIN_GROUP):
         FROM notes n
         JOIN transactions t ON t.id = n.transaction_id
         JOIN users u ON u.id = t.user_id AND u.role = 'customer'
-        JOIN merchants m ON m.id = t.merchant_id
-        JOIN categories c ON c.id = m.category_id
+        LEFT JOIN merchants m ON m.id = t.merchant_id
+        JOIN categories c ON c.id = coalesce(t.category_id, m.category_id)
         WHERE t.txn_date >= :s AND t.txn_date < :e
         GROUP BY c.name
         """,
@@ -392,7 +405,7 @@ def review_queue(db, limit=50):
                m.name AS merchant, c.name AS category
         FROM transactions t
         LEFT JOIN merchants m ON m.id = t.merchant_id
-        LEFT JOIN categories c ON c.id = m.category_id
+        LEFT JOIN categories c ON c.id = coalesce(t.category_id, m.category_id)
         WHERE t.status = 'needs_review'
         ORDER BY t.created_at
         LIMIT :n

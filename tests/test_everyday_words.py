@@ -74,3 +74,39 @@ def test_plain_english_entry_saves_with_today(db):
 def test_received_into_my_account_number():
     out = rules.rules_extract("I got 500000 from Archit to my account number 50067677899")
     assert (out["txn_type"], out["amount"], out["merchant"], out["account_last4"]) == ("credit", 500000, "Archit", "7899")
+
+
+def test_spent_on_something_becomes_the_payee():
+    out = rules.rules_extract("SPENT rs 54500 ON PERSONAL INSURANCE")
+    assert (out["txn_type"], out["amount"], out["merchant"]) == ("debit", 54500, "PERSONAL INSURANCE")
+    assert tools.category_for_name(out["merchant"])[0] == "Insurance"
+
+
+def test_customer_can_choose_another_category(db):
+    uid = db.one("INSERT INTO users (cognito_sub, role) VALUES ('p2', 'customer') RETURNING id")["id"]
+    out = tools.save_transaction(db, uid, {"amount": 300, "merchant": "Swiggy", "category": "Groceries"}, 0.9)
+    assert out["category"] == "Groceries"
+    from app import qa
+    total = qa.CustomerTools(db, uid).spend_total(start_date=(dt.date.today() - dt.timedelta(days=5)).isoformat(),
+                                                    end_date=(dt.date.today() + dt.timedelta(days=1)).isoformat(),
+                                                    category="Groceries")
+    assert total["total"] == 300
+    # the payee itself keeps its own category for everyone else
+    assert tools.categorize_merchant(db, "Swiggy")["category"] == "Food Delivery"
+
+
+def test_entry_with_no_payee_can_still_have_a_category(db):
+    uid = db.one("INSERT INTO users (cognito_sub, role) VALUES ('p3', 'customer') RETURNING id")["id"]
+    out = tools.save_transaction(db, uid, {"amount": 50, "category": "Personal Care", "account_last4": "556"}, 0.9)
+    assert out["category"] == "Personal Care"
+
+
+def test_unknown_category_is_refused(db):
+    uid = db.one("INSERT INTO users (cognito_sub, role) VALUES ('p4', 'customer') RETURNING id")["id"]
+    with pytest.raises(ValueError):
+        tools.save_transaction(db, uid, {"amount": 50, "merchant": "Swiggy", "category": "Spaceships"}, 0.9)
+
+
+def test_categories_list_ends_with_other(db):
+    cats = tools.list_categories(db)
+    assert cats[-1] == "Other" and "Groceries" in cats and len(cats) == 20
