@@ -68,3 +68,31 @@ training are the first improvement to make.
 |---|---|---|
 | HDFC UPI, INR 2,349.00 to blinkit.grocery@hdfcbank | ₹2,349, debit, XX7781, 08-Dec-26, merchant "blinkit.grocery", Groceries | 7 s (first call downloads models) |
 | ICICI card, Rs.649 at ZOMATO | ₹649, debit, XX4410, 07/12/2026, Zomato, Food Delivery | 0.45 s |
+
+
+## External test: 2,419 real ICICI SMS (finee-dataset)
+
+The public dataset `Ranjit0034/finee-dataset` (Apache 2.0) has 152,519 rows; its card says 2,419 are real,
+anonymised ICICI Bank SMS with hand-checked labels. Notebook 03 picks exactly those rows (the ones whose labels keep
+the raw bank date and UPI reference) and scores both systems. All 2,419 come from one account (XX556) in two layouts
+(UPI debit "...; NAME credited" and UPI credit "... from NAME"): 2,277 debits, 142 credits. None were used in training.
+
+| Real ICICI SMS (2,419) | Rules (regex) | DistilBERT, first decoder | DistilBERT, whole-word decoder |
+|---|---|---|---|
+| Amount accuracy | 100.0% | 100.0% | 100.0% |
+| Merchant accuracy | 6.1% | 37.2% | **55.1%** |
+| Date accuracy | 100.0% | 100.0% | 100.0% |
+| Account accuracy | 0.0% | 100.0% | 100.0% |
+| F1 | 68.0% | 85.5% | **90.0%** |
+| All fields correct | 0.0% | 37.2% | **55.1%** |
+| Time per SMS | 0.05 ms | 78 ms | 69 ms |
+
+- The rules miss every account because ICICI masks it to three digits (XX556) and the regex expects four.
+- BERT gets amount, date and account right on every message. All of its errors are payee names.
+- The first decoder cut names at sub-word boundaries ("SANJUKTA" read as "juktapatra"). Widening each span to whole
+  words fixed that: payee accuracy 37.2% to 55.1% with no retraining.
+- The remaining errors are words the model tags as "not a field": surnames ("SUDARSANA BEHER" read as "sudarsana")
+  and shop names it never saw in this position ("Jio Mobility", "Medicine Store"). Training has no layout where the
+  payee comes just before "credited". Next step: add that layout to the templates (with made-up names, so the real
+  test set stays unseen) and retrain.
+- About 10 rows have no payee label in the dataset itself, so 100% payee accuracy is not reachable.

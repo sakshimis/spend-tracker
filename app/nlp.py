@@ -122,12 +122,30 @@ def decode_fields(text, offsets, tags, probs):
         else:
             current = [label, start, end, [p]]
             spans.append(current)
+    merged = []   # "SUDARSANA" (B) + "BEHER" (B) separated only by spaces -> one name
+    for span in spans:
+        prev = merged[-1] if merged else None
+        if prev and prev[0] == span[0] and not text[prev[2]:span[1]].strip():
+            prev[2] = span[2]
+            prev[3] = prev[3] + span[3]
+        else:
+            merged.append(list(span))
     best = {}
-    for label, start, end, ps in spans:
+    for label, start, end, ps in merged:
+        start, end = _whole_words(text, start, end)
         score = sum(ps) / len(ps)
         if label not in best or score > best[label][1]:
             best[label] = (text[start:end].strip(" .,;:-"), score)
     return best
+
+
+def _whole_words(text, start, end):
+    """Widen a span to whole words: a tag that starts inside "SANJUKTA" still returns the full name."""
+    while start > 0 and text[start - 1].isalnum():
+        start -= 1
+    while end < len(text) and text[end].isalnum():
+        end += 1
+    return start, end
 
 
 def to_amount(raw):

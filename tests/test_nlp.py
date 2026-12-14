@@ -175,3 +175,21 @@ def test_models_are_downloaded_once_from_the_hub(tmp_path, monkeypatch, model_di
     assert tools.extract_entities(SMS)["method"] == "bert"
     assert tools.extract_entities(SMS)["method"] == "bert"
     assert len(calls) == 3 and all(u.startswith("https://huggingface.co/someone/spend-tracker-nlp/resolve/main/ner/") for u in calls)
+
+
+def test_spans_are_widened_to_whole_words():
+    text = "Acct XX556 debited for Rs 50.00 on 04-Dec-24; SANJUKTA PATRA credited."
+    start = text.index("JUKTA")
+    end = text.index("PATRA") + len("PATRA")
+    offsets = [(start, start + 5), (start + 6, end)]
+    found = nlp.decode_fields(text, offsets, ["B-MERCHANT", "I-MERCHANT"], [0.9, 0.9])
+    assert found["MERCHANT"][0] == "SANJUKTA PATRA"
+
+
+def test_neighbouring_pieces_of_one_name_are_joined():
+    text = "Acct XX556 debited for Rs 25.00 on 16-Sep-25; SUDARSANA BEHER credited."
+    a = text.index("SUDARSANA")
+    b = text.index("BEHER")
+    offsets = [(a, a + 9), (b, b + 5)]
+    found = nlp.decode_fields(text, offsets, ["B-MERCHANT", "B-MERCHANT"], [0.6, 0.9])
+    assert found["MERCHANT"][0] == "SUDARSANA BEHER"
