@@ -27,7 +27,7 @@ _ACCOUNT = re.compile(r"\b(?:a/c|ac|acct|account|card)\b\.?\s*(?:no\.?\s*)?[x*]+
 _ACCOUNT_FULL = re.compile(r"\b(?:a/c|ac|acct|account|card)\s*(?:number|num|no\.?)?\s*[:#]?\s*\d*?(\d{4})\b", re.I)
 _DATE = re.compile(
     r"\b(\d{4}-\d{2}-\d{2}|\d{1,2}[-/][A-Za-z]{3}[-/]\d{2,4}|\d{1,2}[-/]\d{1,2}[-/]\d{2,4}|\d{1,2}[A-Za-z]{3}\d{2,4}"
-    r"|day before yesterday|yesterday|today)\b", re.I
+    r"|day before yesterday|yesterday|today|aaj)\b", re.I
 )
 _VPA = re.compile(r"\b([\w.\-]+@[a-z]+)\b", re.I)
 _PAYEE = re.compile(
@@ -117,14 +117,25 @@ def _first_real_payee(sms):
     return None
 
 
+_RELATIVE_DAYS = {"today": 0, "aaj": 0, "yesterday": 1, "day before yesterday": 2}
+
+
+def resolve_relative_date(word, today=None):
+    """'today' / 'yesterday' / 'day before yesterday' (or 'aaj') -> the real date in India time, else None."""
+    days = _RELATIVE_DAYS.get((word or "").strip().lower())
+    if days is None:
+        return None
+    today = today or dt.datetime.now(dt.timezone(dt.timedelta(hours=5, minutes=30))).date()
+    return today - dt.timedelta(days=days)
+
+
 def parse_date(raw, today=None):
     """A date from SMS formats, ISO, or "today" / "yesterday" / "day before yesterday" (India time)."""
     if isinstance(raw, dt.date):
         return raw
     word = (raw or "").strip().lower()
-    if word in ("", "today", "yesterday", "day before yesterday"):
-        today = today or dt.datetime.now(dt.timezone(dt.timedelta(hours=5, minutes=30))).date()
-        return today - dt.timedelta(days={"": 0, "today": 0, "yesterday": 1, "day before yesterday": 2}[word])
+    if word == "" or word in _RELATIVE_DAYS:
+        return resolve_relative_date(word or "today", today)
     for fmt in _DATE_FORMATS:
         try:
             return dt.datetime.strptime((raw or "").strip(), fmt).date()

@@ -9,7 +9,7 @@ import os
 import re
 
 from app import nlp
-from app.rules import parse_date, rules_extract as _rules_extract, rules_sentiment as _rules_sentiment  # noqa: F401
+from app.rules import parse_date, resolve_relative_date, rules_extract as _rules_extract, rules_sentiment as _rules_sentiment  # noqa: F401
 from app.money import inr
 from app.weeks import month_bounds, previous_week, week_bounds
 
@@ -27,12 +27,12 @@ def extract_entities(sms):
     misses is filled in by the rules, and the result says which was used. Without a model: rules only."""
     rules = _rules_extract(sms)
     if not nlp.available("ner"):
-        return rules
+        return _with_real_date(rules, rules)
     try:
         bert = nlp.read_sms(sms or "")
     except Exception:  # noqa: BLE001 - never fail the request because of the model
         log.exception("NER model failed; using rules")
-        return rules
+        return _with_real_date(rules, rules)
     out = dict(rules)
     filled = False
     for key in ("amount", "merchant", "date", "account_last4"):
@@ -44,7 +44,17 @@ def extract_entities(sms):
     found = sum(1 for k in ("amount", "merchant", "date", "account_last4") if out[k] is not None)
     out["confidence"] = round((sum(scores) / len(scores) if scores else 0.0) * found / 4, 2)
     out["method"] = "bert+rules" if filled else "bert"
-    return out
+    return _with_real_date(out, rules)
+
+
+def _with_real_date(out, rules):
+    """Typed text such as "paid 200 to Ramesh yesterday": the model was trained on bank SMS dates only, so when
+    the rules find today / yesterday / day before yesterday they decide the date, and it is shown as a real
+    date (14-12-2026) straight away. date_text keeps the words so the app can still highlight them."""
+    day = resolve_relative_date(rules.get("date"))
+    if day is None:
+        return out
+    return {**out, "date": day.strftime("%d-%m-%Y"), "date_text": rules["date"]}
 
 
 # ---------------------------------------------------------------- sentiment

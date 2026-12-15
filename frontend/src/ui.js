@@ -87,7 +87,8 @@ export function locateFields(sms, fields) {
     }
   }
   if (fields.merchant) add(lower.indexOf(String(fields.merchant).toLowerCase()), String(fields.merchant).length, "merchant");
-  if (fields.date) add(lower.indexOf(String(fields.date).toLowerCase()), String(fields.date).length, "date");
+  const dateWords = fields.date_text || fields.date;   // "yesterday" in the text, even when the box shows 14-12-2026
+  if (dateWords) add(lower.indexOf(String(dateWords).toLowerCase()), String(dateWords).length, "date");
   if (fields.account_last4) {
     const re = new RegExp(`[A-Za-z*xX]*\\d*${fields.account_last4}\\b`);
     const m = re.exec(text);

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
+import AnswerChart from "./AnswerChart.jsx";
 
 const SUGGESTIONS = {
   customer: [
@@ -7,6 +8,7 @@ const SUGGESTIONS = {
     "Did I spend more this month than last month?",
     "Where do I spend the most?",
     "What did I regret buying recently?",
+    "Show me a graph of my spending this month",
   ],
   analyst: [
     "Which categories are customers spending more on lately?",
@@ -20,6 +22,7 @@ const TOOL_LABEL = {
   spend_by_category: "Spend by category",
   top_merchants: "Top merchants",
   list_transactions: "Transactions",
+  spend_by_day: "Spend per day",
   compare_periods: "Period comparison",
   mood_summary: "Mood from notes",
   budget_status: "Budgets",
@@ -161,6 +164,7 @@ export default function Ask({ user }) {
             {it.answer && (
               <div className="answer">
                 <div className="text"><Rich text={it.answer} /></div>
+                {it.chart && <AnswerChart chart={it.chart} />}
                 <div className="basis">
                   {it.tool_calls?.length > 0 ? "Worked out from" : "No data needed"}
                   {it.tool_calls?.map((c, j) => <span key={j} className="tool">{toolChip(c)}</span>)}
